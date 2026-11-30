@@ -13,6 +13,8 @@ import 'package:logger/web.dart';
 
 Logger logger = Logger();
 
+enum _SegmentAction { deleteAll, clearTranscriptions }
+
 class AudioDetailPage extends StatefulWidget {
   const AudioDetailPage({
     super.key,
@@ -43,6 +45,52 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
     if (oldWidget.pageManager.value.audioPath !=
         widget.pageManager.value.audioPath) {
       widget.pageManager.loadAudio(widget.entry.file.path);
+    }
+  }
+
+  Future<void> _confirmSegmentAction(_SegmentAction action) async {
+    final audioPath = widget.pageManager.value.audioPath;
+    if (audioPath == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final deleteAll = action == _SegmentAction.deleteAll;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          deleteAll ? 'Delete all segments?' : 'Clear all transcriptions?',
+        ),
+        content: Text(
+          deleteAll
+              ? 'This removes all segments, transcriptions, notes, and comments. '
+                    'This cannot be undone.'
+              : 'This removes the transcription text from every segment. '
+                    'Segment timing, labels, notes, and comments will be kept. '
+                    'This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(deleteAll ? 'Delete all' : 'Clear all'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (deleteAll) {
+        await widget.pageManager.deleteAllSegments(audioPath);
+      } else {
+        await widget.pageManager.clearAllTranscriptions(audioPath);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update segments: $error')),
+      );
     }
   }
 
@@ -199,6 +247,28 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                               fontSize: 12,
                               color: Color(0xff887b70),
                             ),
+                          ),
+                          PopupMenuButton<_SegmentAction>(
+                            tooltip: 'Segment actions',
+                            enabled:
+                                state.audioPath != null &&
+                                state.fragments.isNotEmpty &&
+                                !state.isReadOnly &&
+                                !state.isSegmenting &&
+                                !state.isTranscribing &&
+                                !state.isRecordingComment,
+                            icon: const Icon(Icons.more_vert),
+                            onSelected: _confirmSegmentAction,
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: _SegmentAction.deleteAll,
+                                child: Text('Delete all segments'),
+                              ),
+                              PopupMenuItem(
+                                value: _SegmentAction.clearTranscriptions,
+                                child: Text('Clear all transcriptions'),
+                              ),
+                            ],
                           ),
                         ],
                       ),

@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:audionotebook/model/voice_segment.dart';
 import 'package:audionotebook/services/audio_service.dart';
+import 'package:audionotebook/services/language_identification_service.dart';
 import 'package:audionotebook/services/transcription_service.dart';
 import 'package:audionotebook/ui/audio_page/audio_page_state.dart';
 import 'package:audionotebook/utils/audio_utils.dart';
@@ -23,6 +23,8 @@ Logger logger = Logger();
 class AudioPageManager extends ValueNotifier<AudioPageState> {
   final AudioService _audioService = AudioService();
   final TranscriptionService _transcriptionService = TranscriptionService();
+  final LanguageIdentificationService _languageService =
+      LanguageIdentificationService();
   final playbackPosition = ValueNotifier(Duration.zero);
   // final asrController = WhisperController();
   bool _segmentPlaybackActive = false;
@@ -87,8 +89,6 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
         throw StateError('The recording changed during speech detection.');
       }
       final durationSeconds = value.audioDuration.inMilliseconds / 1000.0;
-      final random = Random();
-
       // VAD returns normalized positions; the waveform painter uses seconds.
       final segments = [
         for (var index = 0; index < detected.length; index++)
@@ -97,12 +97,45 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
             start: detected[index].start * durationSeconds,
             end: detected[index].end * durationSeconds,
             text: detected[index].text,
-            language: SegmentLanguage
-                .values[random.nextInt(SegmentLanguage.values.length - 1)],
           ),
       ];
       value = value.copyWith(fragments: segments);
-      await _saveSegments(audioPath, segments);
+      await _saveSegments(audioPath, segments, rethrowOnError: true);
+      if (segments.isEmpty) return;
+
+      final timings = [
+        for (final segment in segments)
+          (start: segment.start, end: segment.end),
+      ];
+      final languages = await _languageService.identify(audioData, [
+        for (final segment in detected)
+          (start: segment.start, end: segment.end),
+      ]);
+      if (value.audioPath != audioPath) {
+        throw StateError('The recording changed during language detection.');
+      }
+      final fragments = List<Segment>.from(value.fragments);
+      for (var index = 0; index < segments.length; index++) {
+        final segment = segments[index];
+        final currentIndex = fragments.indexOf(segment);
+        if (currentIndex < 0 ||
+            segment.start != timings[index].start ||
+            segment.end != timings[index].end) {
+          continue;
+        }
+        fragments[currentIndex] = Segment(
+          index: segment.index,
+          start: segment.start,
+          end: segment.end,
+          text: segment.text,
+          notes: segment.notes,
+          language: languages[index],
+          isComment: segment.isComment,
+          audioPath: segment.audioPath,
+        );
+      }
+      value = value.copyWith(fragments: fragments);
+      await _saveSegments(audioPath, fragments, rethrowOnError: true);
     } finally {
       try {
         if (decoded != null) await decoded.parent.delete(recursive: true);
@@ -138,7 +171,7 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
               notes: item['notes'] as String? ?? '',
               language: SegmentLanguage.values.firstWhere(
                 (language) => language.name == item['language'],
-                orElse: () => SegmentLanguage.mixed,
+                orElse: () => SegmentLanguage.unlabeled,
               ),
               isComment: item['isComment'] as bool? ?? false,
               audioPath: item['audioPath'] as String?,
@@ -244,7 +277,7 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
           end: segment.end,
           text: results[i],
           notes: segment.notes,
-          language: SegmentLanguage.mvskoke,
+          language: segment.language,
           isComment: segment.isComment,
           audioPath: segment.audioPath,
         );
@@ -262,6 +295,61 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
 
   void selectFragment(int? index) {
     value = value.copyWith(selectedFragmentIndex: index);
+  }
+
+  Future<void> deleteAllSegments(String audioPath) async {
+    await _prepareBulkSegmentChange(audioPath);
+    _checkBulkSegmentChange(audioPath);
+    value = value.copyWith(
+      fragments: const [],
+      clearSelection: true,
+      clearFocus: true,
+      hasUnsavedChanges: true,
+    );
+    await _saveSegments(audioPath, const [], rethrowOnError: true);
+  }
+
+  Future<void> clearAllTranscriptions(String audioPath) async {
+    await _prepareBulkSegmentChange(audioPath);
+    _checkBulkSegmentChange(audioPath);
+    final fragments = [
+      for (final segment in value.fragments)
+        if (segment.isComment || segment.text.isEmpty)
+          segment
+        else
+          Segment(
+            index: segment.index,
+            start: segment.start,
+            end: segment.end,
+            notes: segment.notes,
+            language: segment.language,
+            isComment: segment.isComment,
+            audioPath: segment.audioPath,
+          ),
+    ];
+    value = value.copyWith(fragments: fragments, hasUnsavedChanges: true);
+    await _saveSegments(audioPath, fragments, rethrowOnError: true);
+  }
+
+  void _checkBulkSegmentChange(String audioPath) {
+    if (value.audioPath != audioPath ||
+        value.isReadOnly ||
+        value.isSegmenting ||
+        value.isTranscribing ||
+        value.isRecordingComment) {
+      throw StateError('Segments cannot be changed right now.');
+    }
+  }
+
+  Future<void> _prepareBulkSegmentChange(String audioPath) async {
+    _checkBulkSegmentChange(audioPath);
+    if (_segmentPlaybackActive) {
+      _segmentPlaybackGeneration++;
+      _segmentPlaybackActive = false;
+      await _audioService.pause();
+      _checkBulkSegmentChange(audioPath);
+      value = value.copyWith(isPlaying: false);
+    }
   }
 
   void deleteFragment(int index) {

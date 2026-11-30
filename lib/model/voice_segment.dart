@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'package:audionotebook/utils/colors.dart';
 
-enum SegmentLanguage { mvskoke, english, mixed, comment }
+enum SegmentLanguage { mvskoke, english, unlabeled, comment }
 
 class Segment {
   /// The sequential internal identifier (0, 1, 2...)
@@ -15,7 +15,7 @@ class Segment {
     required this.end,
     this.text = "",
     this.notes = "",
-    this.language = SegmentLanguage.mixed,
+    this.language = SegmentLanguage.unlabeled,
     this.isComment = false,
     this.audioPath,
   });
@@ -37,16 +37,16 @@ class Segment {
 
 extension SegmentLanguageStyle on SegmentLanguage {
   String get label => switch (this) {
-    SegmentLanguage.mvskoke => 'Mvskoke',
-    SegmentLanguage.english => 'English',
-    SegmentLanguage.mixed => 'Mixed',
+    SegmentLanguage.mvskoke => 'mvskoke',
+    SegmentLanguage.english => 'english',
+    SegmentLanguage.unlabeled => 'unlabeled',
     SegmentLanguage.comment => 'Comment',
   };
 
   Color get color => switch (this) {
     SegmentLanguage.mvskoke => AppColors.green,
     SegmentLanguage.english => AppColors.blue,
-    SegmentLanguage.mixed => AppColors.orange,
+    SegmentLanguage.unlabeled => const Color(0xff9e9e9e),
     SegmentLanguage.comment => const Color(0xffc62828),
   };
 }
