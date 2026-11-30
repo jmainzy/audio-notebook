@@ -74,9 +74,7 @@ class TranscriptionService {
       }
     }
     if (otherIndexes.isNotEmpty) {
-      final texts = await MmsAsr().transcribe(
-        audio,
-        [
+      final texts = await MmsAsr().transcribe(audio, [
         for (final i in otherIndexes) ranges[i],
       ]);
       for (var j = 0; j < otherIndexes.length; j++) {
@@ -102,7 +100,6 @@ class TranscriptionService {
     }
     return samples.sublist(start, end);
   }
-
 }
 
 String decodeCtc(

@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   ffmpeg_kit_flutter_new
   file_saver
+  file_selector_windows
   flutter_onnxruntime
   record_windows
 )

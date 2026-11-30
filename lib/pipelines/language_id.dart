@@ -42,7 +42,7 @@ class LanguageId {
     if (!await encoderFile.exists() || !await decoderFile.exists()) {
       final e =
           'Whisper language detection model not installed. Install it to '
-          '$directory as described in the README. Segments remain unlabeled.';
+          '$directory (download it from Settings). Segments remain unlabeled.';
       logger.e(e);
       throw StateError(e);
     }

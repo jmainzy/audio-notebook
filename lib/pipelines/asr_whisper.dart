@@ -27,7 +27,7 @@ class WhisperAsr {
         !await vocabFile.exists()) {
       throw StateError(
         'Whisper model not installed. Install it to $directory as described '
-        'in the README.',
+        'in the README (language detection download in Settings).',
       );
     }
     final vocab = jsonDecode(await vocabFile.readAsString());
