@@ -1,4 +1,4 @@
-"""Download the int8 Whisper-tiny ONNX files used for English detection.
+"""Download the int8 Whisper-tiny ONNX files used for English detection and transcription.
 
 Usage: python download_whisper_lid.py /path/to/whisper-lid
 """
@@ -19,6 +19,11 @@ def main() -> None:
         raise SystemExit(__doc__)
     target = Path(sys.argv[1])
     target.mkdir(parents=True, exist_ok=True)
+    vocab = target / "vocab.json"
+    urllib.request.urlretrieve(
+        "https://huggingface.co/onnx-community/whisper-tiny/resolve/main/vocab.json",
+        vocab,
+    )
     for remote, local in FILES.items():
         partial = target / (local + ".part")
         urllib.request.urlretrieve(BASE + remote, partial)

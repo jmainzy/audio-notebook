@@ -4,11 +4,11 @@ import 'dart:io';
 
 import 'package:audionotebook/model/voice_segment.dart';
 import 'package:audionotebook/services/audio_service.dart';
-import 'package:audionotebook/services/language_identification_service.dart';
+import 'package:audionotebook/pipelines/language_id.dart';
 import 'package:audionotebook/services/transcription_service.dart';
 import 'package:audionotebook/ui/audio_page/audio_page_state.dart';
 import 'package:audionotebook/utils/audio_utils.dart';
-import 'package:audionotebook/utils/vad.dart';
+import 'package:audionotebook/pipelines/vad.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,8 +23,7 @@ Logger logger = Logger();
 class AudioPageManager extends ValueNotifier<AudioPageState> {
   final AudioService _audioService = AudioService();
   final TranscriptionService _transcriptionService = TranscriptionService();
-  final LanguageIdentificationService _languageService =
-      LanguageIdentificationService();
+  final LanguageId _languageService = LanguageId();
   final playbackPosition = ValueNotifier(Duration.zero);
   // final asrController = WhisperController();
   bool _segmentPlaybackActive = false;
@@ -257,7 +256,9 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
       final timings = [
         for (final segment in pending) (start: segment.start, end: segment.end),
       ];
-      final results = await _transcriptionService.transcribe(decoded, timings);
+      final results = await _transcriptionService.transcribe(decoded, timings, [
+        for (final segment in pending) segment.language,
+      ]);
       if (value.audioPath != audioPath) {
         throw StateError('The recording changed during transcription.');
       }

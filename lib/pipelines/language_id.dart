@@ -24,7 +24,7 @@ const _minSamples = 400;
 const _languageThreshold = 0.9; // Minimum probability for english detection
 
 /// English vs. non-English detection using Whisper-tiny's language head.
-class LanguageIdentificationService {
+class LanguageId {
   Future<String> get modelDirectory async =>
       path.join((await getApplicationSupportDirectory()).path, 'whisper-lid');
 
@@ -165,7 +165,6 @@ SegmentLanguage languageFromLogits(List<dynamic> logits) {
 }
 
 /// Whisper log-mel features, padded to 30 s: shape [80, 3000], row-major.
-@visibleForTesting
 Float32List logMelSpectrogram(List<double> samples) {
   final length = math.min(samples.length, _maxSamples);
   // Audio is zero-padded to 30 s, so later frames are pure silence.

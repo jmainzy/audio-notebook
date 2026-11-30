@@ -111,11 +111,15 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
         ),
       ),
       body: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+        padding: EdgeInsets.fromLTRB(
+          Dimens.marginLarge,
+          Dimens.marginLarge,
+          Dimens.marginLarge,
+          Dimens.marginLarge * 2,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 12),
             Text(
               entry.title,
               style: Theme.of(context).textTheme.headlineMedium?.copyWith(
@@ -123,7 +127,6 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                 color: const Color(0xff292521),
               ),
             ),
-            const SizedBox(height: 8),
             // Text(
             //   entry.filename,
             //   style: const TextStyle(
@@ -131,7 +134,7 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
             //     color: Color(0xff887b70),
             //   ),
             // ),
-            const SizedBox(height: 5),
+            SizedBox(height: Dimens.marginShort),
             Text(
               '${formatDate(context, entry.createdAt)}  ·  ${formatTime(context, entry.createdAt)}',
               style: const TextStyle(
@@ -139,7 +142,7 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                 color: Color(0xff887b70),
               ),
             ),
-            const SizedBox(height: 34),
+            SizedBox(height: Dimens.marginLarge),
             Expanded(
               child: ValueListenableBuilder<AudioPageState>(
                 valueListenable: widget.pageManager,
@@ -208,14 +211,15 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                         height: 160,
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 26,
+                          padding: EdgeInsets.symmetric(
+                            vertical: Dimens.marginShort,
                           ),
                           decoration: BoxDecoration(
                             color: const Color(0xffd97757)
                                 .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(
+                              Dimens.circleRadius,
+                            ),
                           ),
                           child: WaveformView(
                             controller: widget.pageManager,
@@ -226,7 +230,7 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      SizedBox(height: Dimens.marginShort),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -240,6 +244,7 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                               color: Color(0xff887b70),
                             ),
                           ),
+                          const Spacer(),
                           Text(
                             formatDuration(entry.duration),
                             style: const TextStyle(
@@ -248,6 +253,12 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                               color: Color(0xff887b70),
                             ),
                           ),
+                        ],
+                      ),
+                      SizedBox(height: Dimens.marginShort),
+                      Row(
+                        children: [
+                          const Spacer(),
                           PopupMenuButton<_SegmentAction>(
                             tooltip: 'Segment actions',
                             enabled:
@@ -272,7 +283,6 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
                       // Expanded(child: _segmentList()),
                       Expanded(
                         child: FragmentList(
@@ -384,7 +394,7 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                               color: state.isRecordingComment
                                   ? Colors.red.shade700
                                   : const Color(0xff292521),
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(32),
                             ),
                             child: IconButton(
                               onPressed: state.audioPath == null

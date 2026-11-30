@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 .venv-mms-export/
 assets/sherpa-model
+.venv
+python_tools/mms-asr
+python_tools/onnx_model

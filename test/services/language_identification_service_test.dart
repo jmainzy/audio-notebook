@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:audionotebook/model/voice_segment.dart';
-import 'package:audionotebook/services/language_identification_service.dart';
+import 'package:audionotebook/pipelines/language_id.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,9 +60,7 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async => directory.path);
     try {
       await expectLater(
-        LanguageIdentificationService().identify(List.filled(800, 0), [
-          (start: 0, end: 1),
-        ]),
+        LanguageId().identify(List.filled(800, 0), [(start: 0, end: 1)]),
         throwsStateError,
       );
     } finally {
