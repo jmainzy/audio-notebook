@@ -35,9 +35,5 @@ Detection labels each segment with the language head of
 [Whisper tiny](https://huggingface.co/onnx-community/whisper-tiny) (MIT,
 about 40 MB int8) after speech detection.
 
-Download the model files and place them at the `whisper-lid` path shown in the error message when the model is missing:
-
-```sh
-python3 python_tools/download_whisper_lid.py /path/to/whisper-lid
-```
+Download in the app's Settings.
 
