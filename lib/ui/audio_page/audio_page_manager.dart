@@ -9,6 +9,7 @@ import 'package:audionotebook/services/transcription_service.dart';
 import 'package:audionotebook/ui/audio_page/audio_page_state.dart';
 import 'package:audionotebook/utils/audio_utils.dart';
 import 'package:audionotebook/pipelines/vad.dart';
+import 'package:audionotebook/utils/pipeline_control.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,14 +65,19 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
     });
   }
 
-  Future<void> detectSegments({String? decodedAudioPath}) async {
+  Future<void> detectSegments({
+    String? decodedAudioPath,
+    PipelineControl? control,
+  }) async {
     value = value.copyWith(isSegmenting: true);
     File? decoded;
     try {
       final audioPath = value.audioPath;
       if (audioPath == null) return;
 
+      control?.check();
       if (decodedAudioPath == null) {
+        control?.report(0, label: 'Preparing audio');
         decoded = await _transcriptionService.prepareAudio(audioPath);
       }
       final bytes = await File(decodedAudioPath ?? decoded!.path).readAsBytes();
@@ -80,9 +86,11 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
         throw const FormatException('Expected mono 16 kHz audio.');
       }
       final audioData = wav.channels[0];
+      control?.report(0.1, label: 'Detecting speech');
       final detected = await detectVoiceSegments(
         audioData,
         wav.samplesPerSecond,
+        control: control?.scoped(0.1, 0.5),
       );
       if (value.audioPath != audioPath) {
         throw StateError('The recording changed during speech detection.');
@@ -106,10 +114,11 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
         for (final segment in segments)
           (start: segment.start, end: segment.end),
       ];
+      control?.report(0.5, label: 'Identifying languages');
       final languages = await _languageService.identify(audioData, [
         for (final segment in detected)
           (start: segment.start, end: segment.end),
-      ]);
+      ], control: control?.scoped(0.5, 1));
       if (value.audioPath != audioPath) {
         throw StateError('The recording changed during language detection.');
       }
@@ -230,16 +239,22 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
     }
   }
 
-  Future<void> transcribe() async {
+  Future<void> transcribe({PipelineControl? control}) async {
     if (value.isTranscribing || value.isReadOnly) return;
     final audioPath = value.audioPath;
     if (audioPath == null) throw StateError('No audio file is loaded.');
     value = value.copyWith(isTranscribing: true);
     File? decoded;
     try {
+      control?.report(0, label: 'Preparing audio');
       decoded = await _transcriptionService.prepareAudio(audioPath);
+      control?.check();
       if (value.fragments.isEmpty) {
-        await detectSegments(decodedAudioPath: decoded.path);
+        await detectSegments(
+          decodedAudioPath: decoded.path,
+          control: control?.scoped(0.05, 0.3),
+        );
+        control?.check();
       }
       final pending = value.fragments
           .where(
@@ -256,9 +271,10 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
       final timings = [
         for (final segment in pending) (start: segment.start, end: segment.end),
       ];
+      control?.report(0.3, label: 'Transcribing');
       final results = await _transcriptionService.transcribe(decoded, timings, [
         for (final segment in pending) segment.language,
-      ]);
+      ], control?.scoped(0.3, 1));
       if (value.audioPath != audioPath) {
         throw StateError('The recording changed during transcription.');
       }

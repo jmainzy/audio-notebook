@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:audionotebook/pipelines/language_id.dart';
+import 'package:audionotebook/utils/pipeline_control.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:path/path.dart' as path;
@@ -18,7 +19,10 @@ class WhisperAsr {
 
   final String directory;
 
-  Future<List<String>> transcribe(List<List<double>> chunks) async {
+  Future<List<String>> transcribe(
+    List<List<double>> chunks, {
+    PipelineControl? control,
+  }) async {
     final encoderFile = File(path.join(directory, 'encoder.onnx'));
     final decoderFile = File(path.join(directory, 'decoder.onnx'));
     final vocabFile = File(path.join(directory, 'vocab.json'));
@@ -47,10 +51,15 @@ class WhisperAsr {
         decoderFile.path,
         options: options,
       );
-      return [
-        for (final chunk in chunks)
-          await _transcribeChunk(encoder, decoder, tokens, chunk),
-      ];
+      final results = <String>[];
+      for (final chunk in chunks) {
+        control?.check();
+        control?.report(results.length / chunks.length);
+        results.add(
+          await _transcribeChunk(encoder, decoder, tokens, chunk, control),
+        );
+      }
+      return results;
     } finally {
       await decoder?.close();
       await encoder.close();
@@ -62,6 +71,7 @@ class WhisperAsr {
     OrtSession decoder,
     Map<int, String> tokens,
     List<double> chunk,
+    PipelineControl? control,
   ) async {
     final features = logMelSpectrogram(
       chunk.length > _maxSamples ? chunk.sublist(0, _maxSamples) : chunk,
@@ -76,6 +86,7 @@ class WhisperAsr {
       }
       final generated = <int>[..._prompt];
       while (generated.length - _prompt.length < _maxTokens) {
+        control?.check();
         final ids = await OrtValue.fromList(Int64List.fromList(generated), [
           1,
           generated.length,

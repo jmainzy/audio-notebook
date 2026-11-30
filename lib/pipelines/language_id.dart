@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audionotebook/model/voice_segment.dart';
+import 'package:audionotebook/utils/pipeline_control.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:logger/logger.dart';
@@ -32,8 +33,9 @@ class LanguageId {
   /// mvskoke when the audio is not English.
   Future<List<SegmentLanguage>> identify(
     List<double> samples,
-    List<({double start, double end})> ranges,
-  ) async {
+    List<({double start, double end})> ranges, {
+    PipelineControl? control,
+  }) async {
     if (ranges.isEmpty) return [];
 
     final directory = await modelDirectory;
@@ -60,6 +62,8 @@ class LanguageId {
       );
       final results = <SegmentLanguage>[];
       for (final range in ranges) {
+        control?.check();
+        control?.report(results.length / ranges.length);
         if (!range.start.isFinite ||
             !range.end.isFinite ||
             range.start < 0 ||

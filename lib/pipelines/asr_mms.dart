@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audionotebook/utils/pipeline_control.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:logger/logger.dart';
 import 'package:path/path.dart' as path;
@@ -19,8 +20,9 @@ class MmsAsr {
 
   Future<List<String>> transcribe(
     File audio,
-    List<({double start, double end})> ranges,
-  ) async {
+    List<({double start, double end})> ranges, {
+    PipelineControl? control,
+  }) async {
     final directory = await modelDirectory;
     log.i('using model from $directory');
     final model = File(path.join(directory, 'model.onnx'));
@@ -68,6 +70,8 @@ class MmsAsr {
     try {
       final results = <String>[];
       for (final range in ranges) {
+        control?.check();
+        control?.report(results.length / ranges.length);
         final start = (range.start * sampleRate).floor().clamp(
           0,
           samples.length,
@@ -79,6 +83,7 @@ class MmsAsr {
         final chunks = <String>[];
         final chunkCount = ((end - start) / (sampleRate * 8)).ceil();
         for (var chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+          control?.check();
           final offset = start + ((end - start) * chunkIndex ~/ chunkCount);
           final chunkEnd =
               start + ((end - start) * (chunkIndex + 1) ~/ chunkCount);

@@ -5,6 +5,7 @@ import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:audionotebook/model/voice_segment.dart';
 import 'package:audionotebook/pipelines/asr_whisper.dart';
+import 'package:audionotebook/utils/pipeline_control.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:wav/wav_file.dart';
@@ -48,6 +49,7 @@ class TranscriptionService {
     File audio,
     List<({double start, double end})> ranges, [
     List<SegmentLanguage>? languages,
+    PipelineControl? control,
   ]) async {
     if (languages != null && languages.length != ranges.length) {
       throw ArgumentError('Each range needs a language.');
@@ -61,6 +63,7 @@ class TranscriptionService {
       for (var i = 0; i < ranges.length; i++)
         if (languages?[i] != SegmentLanguage.english) i,
     ];
+    final englishShare = englishIndexes.length / ranges.length;
     if (englishIndexes.isNotEmpty) {
       final samples = await _readSamples(audio);
       final chunks = [
@@ -68,7 +71,7 @@ class TranscriptionService {
       ];
       final support = (await getApplicationSupportDirectory()).path;
       final texts = await WhisperAsr(path.join(support, 'whisper-lid'))
-          .transcribe(chunks);
+          .transcribe(chunks, control: control?.scoped(0, englishShare));
       for (var j = 0; j < englishIndexes.length; j++) {
         results[englishIndexes[j]] = texts[j];
       }
@@ -76,7 +79,7 @@ class TranscriptionService {
     if (otherIndexes.isNotEmpty) {
       final texts = await MmsAsr().transcribe(audio, [
         for (final i in otherIndexes) ranges[i],
-      ]);
+      ], control: control?.scoped(englishShare, 1));
       for (var j = 0; j < otherIndexes.length; j++) {
         results[otherIndexes[j]] = texts[j];
       }

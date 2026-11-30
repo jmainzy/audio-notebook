@@ -1,3 +1,5 @@
+import 'package:audionotebook/ui/progress_dialog.dart';
+
 import 'dart:core';
 
 import 'package:audionotebook/model/audio_item.dart';
@@ -160,8 +162,12 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                                   ? null
                                   : () async {
                                       try {
-                                        await widget.pageManager
-                                            .detectSegments();
+                                        await runWithProgress(
+                                          context,
+                                          title: 'Detecting segments',
+                                          task: (control) => widget.pageManager
+                                              .detectSegments(control: control),
+                                        );
                                       } catch (error) {
                                         if (!context.mounted) return;
                                         ScaffoldMessenger.of(
@@ -185,7 +191,12 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                                 ? null
                                 : () async {
                                     try {
-                                      await widget.pageManager.transcribe();
+                                      await runWithProgress(
+                                        context,
+                                        title: 'Transcribing',
+                                        task: (control) => widget.pageManager
+                                            .transcribe(control: control),
+                                      );
                                     } catch (error) {
                                       if (!context.mounted) return;
                                       ScaffoldMessenger.of(context)

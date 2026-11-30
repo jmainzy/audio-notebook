@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:audionotebook/model/voice_segment.dart';
+import 'package:audionotebook/utils/pipeline_control.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
@@ -17,8 +18,9 @@ const int _targetSegmentDurationMs = 8000;
 /// Segment positions are fractions of the original waveform's length.
 Future<List<Segment>> detectVoiceSegments(
   List<double> waveform,
-  int sampleRate,
-) async {
+  int sampleRate, {
+  PipelineControl? control,
+}) async {
   if (sampleRate != vadSampleRate) {
     throw ArgumentError.value(sampleRate, 'sampleRate', 'Expected 16000 Hz');
   }
@@ -37,6 +39,8 @@ Future<List<Segment>> detectVoiceSegments(
     for (var offset = 0; offset < waveform.length; offset += _windowSamples) {
       final window = Float32List(_windowSamples);
       final count = (waveform.length - offset).clamp(0, _windowSamples);
+      control?.check();
+      control?.report(offset / waveform.length);
       window.setRange(0, count, waveform, offset);
       final input = await OrtValue.fromList(window, [1, _windowSamples]);
       Map<String, OrtValue>? outputs;
