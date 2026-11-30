@@ -9,6 +9,10 @@ import 'package:audionotebook/ui/audio_page/segment_list.dart';
 import 'package:audionotebook/ui/audio_page/waveform/waveform_view.dart';
 import 'package:audionotebook/utils/dimens.dart';
 import 'package:audionotebook/utils/utils.dart';
+
+import 'dart:io';
+
+import 'package:audionotebook/utils/transcript_export.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -97,6 +101,38 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
     }
   }
 
+  static const _savePanel = MethodChannel('audionotebook/save_panel');
+
+  Future<void> _export() async {
+    final state = widget.pageManager.value;
+    final audioPath = state.audioPath ?? '';
+    final base = audioPath
+        .split('/')
+        .last
+        .replaceFirst(RegExp(r'\.[^.]*$'), '');
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final picked = await _savePanel.invokeMapMethod<String, String>('save', {
+        'baseName': base,
+        'formats': [
+          for (final f in ExportFormat.values)
+            {'label': '${f.label} (.${f.extension})', 'ext': f.extension},
+        ],
+      });
+      if (picked == null) return;
+      final path = picked['path']!;
+      final format = ExportFormat.values.firstWhere(
+        (f) => f.extension == picked['ext'],
+      );
+      await File(path).writeAsString(
+        exportTranscript(format, state.fragments, audioPath: audioPath),
+      );
+      messenger.showSnackBar(SnackBar(content: Text('Exported to $path')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
@@ -126,6 +162,14 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
               'Recording',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
+            actions: [
+              IconButton(
+                tooltip: 'Export transcriptions (.tsv, .srt, .eaf)',
+                icon: const Icon(Icons.ios_share),
+                onPressed: _export,
+              ),
+              const SizedBox(width: 8),
+            ],
           ),
           body: Padding(
             padding: EdgeInsets.fromLTRB(
