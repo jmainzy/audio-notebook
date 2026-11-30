@@ -12,6 +12,13 @@ Transcription tool with:
 The Transcribe button detects speech segments if none exist and fills only
 empty, timed segments.
 
+Speech detection runs offline using the bundled Silero VAD v4 ONNX model
+(the [k2-fsa export](https://github.com/k2-fsa/sherpa-onnx), based on
+[Silero VAD](https://github.com/snakers4/silero-vad), MIT licensed). Audio is
+decoded to mono 16 kHz first. Gaps of up to 250 ms are joined; detected regions
+shorter than one second are discarded, and longer regions are split into
+segments of at most eight seconds.
+
 The model must be prepared locally once. Export a fine-tuned
 MMS checkpoint (including its `vocab.json` and tokenizer configuration):
 

@@ -10,7 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:wav/wav_file.dart';
 
-class MmsTranscriptionService {
+class TranscriptionService {
   static const sampleRate = 16000;
 
   Future<String> get modelDirectory async =>

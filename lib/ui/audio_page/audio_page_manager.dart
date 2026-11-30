@@ -5,7 +5,7 @@ import 'dart:math';
 
 import 'package:audionotebook/model/voice_segment.dart';
 import 'package:audionotebook/services/audio_service.dart';
-import 'package:audionotebook/services/mms_transcription_service.dart';
+import 'package:audionotebook/services/transcription_service.dart';
 import 'package:audionotebook/ui/audio_page/audio_page_state.dart';
 import 'package:audionotebook/utils/audio_utils.dart';
 import 'package:audionotebook/utils/vad.dart';
@@ -22,8 +22,7 @@ Logger logger = Logger();
 
 class AudioPageManager extends ValueNotifier<AudioPageState> {
   final AudioService _audioService = AudioService();
-  final MmsTranscriptionService _transcriptionService =
-      MmsTranscriptionService();
+  final TranscriptionService _transcriptionService = TranscriptionService();
   final playbackPosition = ValueNotifier(Duration.zero);
   // final asrController = WhisperController();
   bool _segmentPlaybackActive = false;
@@ -66,15 +65,27 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
 
   Future<void> detectSegments({String? decodedAudioPath}) async {
     value = value.copyWith(isSegmenting: true);
+    File? decoded;
     try {
       final audioPath = value.audioPath;
       if (audioPath == null) return;
 
-      final bytes = await File(decodedAudioPath ?? audioPath).readAsBytes();
+      if (decodedAudioPath == null) {
+        decoded = await _transcriptionService.prepareAudio(audioPath);
+      }
+      final bytes = await File(decodedAudioPath ?? decoded!.path).readAsBytes();
       final wav = Wav.read(bytes);
-      sampleRate = wav.samplesPerSecond;
+      if (wav.samplesPerSecond != vadSampleRate || wav.channels.length != 1) {
+        throw const FormatException('Expected mono 16 kHz audio.');
+      }
       final audioData = wav.channels[0];
-      final detected = await detectVoiceSegments(audioData, sampleRate);
+      final detected = await detectVoiceSegments(
+        audioData,
+        wav.samplesPerSecond,
+      );
+      if (value.audioPath != audioPath) {
+        throw StateError('The recording changed during speech detection.');
+      }
       final durationSeconds = value.audioDuration.inMilliseconds / 1000.0;
       final random = Random();
 
@@ -93,7 +104,11 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
       value = value.copyWith(fragments: segments);
       await _saveSegments(audioPath, segments);
     } finally {
-      value = value.copyWith(isSegmenting: false);
+      try {
+        if (decoded != null) await decoded.parent.delete(recursive: true);
+      } finally {
+        value = value.copyWith(isSegmenting: false);
+      }
     }
   }
 

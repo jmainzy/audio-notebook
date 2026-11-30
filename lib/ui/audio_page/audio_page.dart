@@ -107,7 +107,23 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                               onPressed:
                                   state.isSegmenting || state.isTranscribing
                                   ? null
-                                  : widget.pageManager.detectSegments,
+                                  : () async {
+                                      try {
+                                        await widget.pageManager
+                                            .detectSegments();
+                                      } catch (error) {
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Speech detection failed: $error',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
                               label: const Text('Detect Segments'),
                             ),
                           ),

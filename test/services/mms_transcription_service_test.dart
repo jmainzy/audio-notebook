@@ -1,4 +1,4 @@
-import 'package:audionotebook/services/mms_transcription_service.dart';
+import 'package:audionotebook/services/transcription_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

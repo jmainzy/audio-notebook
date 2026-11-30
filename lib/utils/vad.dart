@@ -1,184 +1,141 @@
+import 'dart:typed_data';
+
 import 'package:audionotebook/model/voice_segment.dart';
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
-/// A simple energy-based Voice Activity Detection (VAD) algorithm.
-///
-/// This is a Dart port of a Python `EnergyVAD` class that operated on
-/// `np.ndarray`. Here the input is a `List<double>` representing a mono
-/// waveform with samples already normalized to the range [-1, 1] (as you'd
-/// get after decoding raw audio bytes). Because the input is guaranteed to
-/// be a flat, single-channel list, the original stereo-detection /
-/// mono-conversion step has been dropped.
-///
-///
-///
-final int frameShift = 20; // milliseconds
-final double energyThreshold = 0.1;
-final double preEmphasis = 0.90;
+const int vadSampleRate = 16000;
+const int _windowSamples = 512;
+const int _stateSize = 2 * 64;
+const double _speechThreshold = 0.5;
 const int _silenceGapToleranceMs = 250;
+const int _speechPaddingMs = 30;
 const int _targetSegmentDurationMs = 8000;
-int sampleRate = 16000;
-int frameLength = 25;
 
+/// Detects speech in a normalized mono 16 kHz waveform.
+///
+/// Segment positions are fractions of the original waveform's length.
 Future<List<Segment>> detectVoiceSegments(
   List<double> waveform,
-  int sampleR,
+  int sampleRate,
 ) async {
-  if (waveform.isEmpty || sampleR <= 0) return <Segment>[];
-
-  sampleRate = sampleR;
-  final decisions = detect(waveform);
-  return _decisionsToSegments(decisions, waveform.length);
-}
-
-/// Dart classes can define a `call` method, which lets an instance be
-/// invoked like a function: `final vad = EnergyVad(); vad(waveform);`
-/// This mirrors Python's `__call__`.
-///
-/// Returns one entry per frame: 1 if that frame is voiced, 0 otherwise.
-List<int> detect(List<double> waveform) {
-  final preEmphasized = _applyPreEmphasis(waveform);
-  final energy = computeEnergy(preEmphasized);
-  return computeVad(energy);
-}
-
-List<double> _applyPreEmphasis(List<double> waveform) {
-  if (waveform.isEmpty) return <double>[];
-
-  final result = List<double>.filled(waveform.length, 0.0);
-  result[0] = waveform[0];
-  for (var i = 1; i < waveform.length; i++) {
-    result[i] = waveform[i] - preEmphasis * waveform[i - 1];
+  if (sampleRate != vadSampleRate) {
+    throw ArgumentError.value(sampleRate, 'sampleRate', 'Expected 16000 Hz');
   }
-  return result;
-}
+  if (waveform.isEmpty) return <Segment>[];
 
-/// Computes the per-frame energy (sum of squared samples) of [waveform].
-List<double> computeEnergy(List<double> waveform) {
-  final frameLenSamples = frameLength * sampleRate ~/ 1000;
-  final frameShiftSamples = frameShift * sampleRate ~/ 1000;
-
-  final numFrames =
-      (waveform.length - frameLenSamples + frameShiftSamples) ~/
-      frameShiftSamples;
-
-  // Guard against a waveform shorter than one frame, which would make
-  // numFrames negative (the Python version would raise instead).
-  if (numFrames <= 0) return <double>[];
-
-  final energy = List<double>.filled(numFrames, 0.0);
-  for (var i = 0; i < numFrames; i++) {
-    final start = i * frameShiftSamples;
-    final end = start + frameLenSamples;
-    var sum = 0.0;
-    for (var j = start; j < end; j++) {
-      sum += waveform[j] * waveform[j];
+  final session = await OnnxRuntime().createSessionFromAsset(
+    'assets/silero_vad.onnx',
+    options: OrtSessionOptions(intraOpNumThreads: 1, interOpNumThreads: 1),
+  );
+  OrtValue? h;
+  OrtValue? c;
+  try {
+    h = await OrtValue.fromList(Float32List(_stateSize), [2, 1, 64]);
+    c = await OrtValue.fromList(Float32List(_stateSize), [2, 1, 64]);
+    final probabilities = <double>[];
+    for (var offset = 0; offset < waveform.length; offset += _windowSamples) {
+      final window = Float32List(_windowSamples);
+      final count = (waveform.length - offset).clamp(0, _windowSamples);
+      window.setRange(0, count, waveform, offset);
+      final input = await OrtValue.fromList(window, [1, _windowSamples]);
+      Map<String, OrtValue>? outputs;
+      try {
+        outputs = await session.run({'x': input, 'h': h!, 'c': c!});
+        final probability = outputs['prob'];
+        final nextH = outputs['new_h'];
+        final nextC = outputs['new_c'];
+        if (probability == null ||
+            nextH == null ||
+            nextC == null ||
+            !listEquals(nextH.shape, [2, 1, 64]) ||
+            !listEquals(nextC.shape, [2, 1, 64])) {
+          throw const FormatException('Unexpected Silero VAD output.');
+        }
+        final values = await probability.asFlattenedList();
+        if (values.length != 1 || values.single is! num) {
+          throw const FormatException('Invalid Silero VAD probability.');
+        }
+        final value = (values.single as num).toDouble();
+        if (!value.isFinite || value < 0 || value > 1) {
+          throw const FormatException('Invalid Silero VAD probability.');
+        }
+        probabilities.add(value);
+        await h.dispose();
+        h = outputs.remove('new_h')!;
+        await c.dispose();
+        c = outputs.remove('new_c')!;
+      } finally {
+        await input.dispose();
+        if (outputs != null) {
+          for (final output in outputs.values) {
+            await output.dispose();
+          }
+        }
+      }
     }
-    energy[i] = sum;
+    return segmentsFromVadProbabilities(probabilities, waveform.length);
+  } finally {
+    await h?.dispose();
+    await c?.dispose();
+    await session.close();
   }
-  return energy;
 }
 
-/// Thresholds [energy] into a binary VAD decision per frame.
-List<int> computeVad(List<double> energy) {
-  return energy.map((e) => e > energyThreshold ? 1 : 0).toList();
-}
+@visibleForTesting
+List<Segment> segmentsFromVadProbabilities(
+  List<double> probabilities,
+  int sampleCount,
+) {
+  if (probabilities.isEmpty || sampleCount == 0) return <Segment>[];
 
-List<Segment> _decisionsToSegments(List<int> decisions, int sampleCount) {
-  if (decisions.isEmpty || sampleCount == 0) return <Segment>[];
+  final decisions = probabilities.map((p) => p >= _speechThreshold).toList();
+  final gapSamples = _silenceGapToleranceMs * vadSampleRate ~/ 1000;
+  var frame = 0;
+  while (frame < decisions.length) {
+    if (decisions[frame]) {
+      frame++;
+      continue;
+    }
+    final start = frame;
+    while (frame < decisions.length && !decisions[frame]) {
+      frame++;
+    }
+    if (start > 0 &&
+        frame < decisions.length &&
+        (frame - start) * _windowSamples <= gapSamples) {
+      decisions.fillRange(start, frame, true);
+    }
+  }
 
-  final frameShiftSamples = frameShift * sampleRate ~/ 1000;
-  final frameLengthSamples = frameLength * sampleRate ~/ 1000;
-  final gapToleranceFrames =
-      (_silenceGapToleranceMs + frameShift - 1) ~/ frameShift;
-  final smoothedDecisions = _fillShortGaps(decisions, gapToleranceFrames);
   final segments = <Segment>[];
   var startSample = -1;
-
-  for (var frame = 0; frame <= smoothedDecisions.length; frame++) {
-    final voiced =
-        frame < smoothedDecisions.length && smoothedDecisions[frame] == 1;
+  for (var i = 0; i <= decisions.length; i++) {
+    final voiced = i < decisions.length && decisions[i];
     if (voiced && startSample == -1) {
-      startSample = frame * frameShiftSamples;
+      startSample = i * _windowSamples;
     } else if (!voiced && startSample != -1) {
-      final endSample = ((frame - 1) * frameShiftSamples + frameLengthSamples)
-          .clamp(startSample, sampleCount);
-      if (endSample - startSample >= sampleRate) {
-        segments.addAll(
-          _splitIntoTargetSegments(startSample, endSample, sampleCount),
-        );
+      final endSample = (i * _windowSamples).clamp(0, sampleCount);
+      if (endSample - startSample >= vadSampleRate) {
+        final padding = _speechPaddingMs * vadSampleRate ~/ 1000;
+        final start = (startSample - padding).clamp(0, sampleCount);
+        final end = (endSample + padding).clamp(0, sampleCount);
+        final target = _targetSegmentDurationMs * vadSampleRate ~/ 1000;
+        final count = (end - start + target - 1) ~/ target;
+        for (var index = 0; index < count; index++) {
+          final segmentStart = start + (end - start) * index ~/ count;
+          final segmentEnd = start + (end - start) * (index + 1) ~/ count;
+          segments.add(
+            Segment(
+              start: segmentStart / sampleCount,
+              end: segmentEnd / sampleCount,
+              index: segments.length,
+            ),
+          );
+        }
       }
       startSample = -1;
     }
   }
-
   return segments;
-}
-
-List<int> _fillShortGaps(List<int> decisions, int gapToleranceFrames) {
-  final smoothed = List<int>.from(decisions);
-  var frame = 0;
-  while (frame < smoothed.length) {
-    if (smoothed[frame] == 1) {
-      frame++;
-      continue;
-    }
-
-    final gapStart = frame;
-    while (frame < smoothed.length && smoothed[frame] == 0) {
-      frame++;
-    }
-    final gapEnd = frame;
-    final gapIsInternal = gapStart > 0 && gapEnd < smoothed.length;
-    if (gapIsInternal && gapEnd - gapStart <= gapToleranceFrames) {
-      for (var index = gapStart; index < gapEnd; index++) {
-        smoothed[index] = 1;
-      }
-    }
-  }
-  return smoothed;
-}
-
-List<Segment> _splitIntoTargetSegments(
-  int startSample,
-  int endSample,
-  int sampleCount,
-) {
-  final targetSamples = _targetSegmentDurationMs * sampleRate ~/ 1000;
-  final duration = endSample - startSample;
-  final segmentCount = (duration + targetSamples - 1) ~/ targetSamples;
-  final segmentLength = (duration / segmentCount).round();
-  final segments = <Segment>[];
-
-  for (var index = 0; index < segmentCount; index++) {
-    final segmentStart = startSample + index * segmentLength;
-    final segmentEnd = index == segmentCount - 1
-        ? endSample
-        : startSample + (index + 1) * segmentLength;
-    segments.add(
-      Segment(
-        start: (segmentStart / sampleCount).clamp(0.0, 1.0),
-        end: (segmentEnd / sampleCount).clamp(0.0, 1.0),
-        index: index,
-      ),
-    );
-  }
-  return segments;
-}
-
-/// Returns [waveform] with only the voiced frames kept, concatenated.
-List<double> applyVad(List<double> waveform) {
-  final vad = detect(waveform);
-  final shift = frameShift * sampleRate ~/ 1000;
-
-  final result = <double>[];
-  for (var i = 0; i < vad.length; i++) {
-    if (vad[i] == 1) {
-      final start = i * shift;
-      final end = (start + shift < waveform.length)
-          ? start + shift
-          : waveform.length;
-      result.addAll(waveform.sublist(start, end));
-    }
-  }
-  return result;
 }
