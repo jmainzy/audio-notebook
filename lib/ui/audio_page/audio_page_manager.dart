@@ -513,6 +513,63 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
     }
   }
 
+  /// Plays just one segment, if nothing is playing.
+  void playSegment(int index) {
+    if (value.isPlaying || index < 0 || index >= value.fragments.length) {
+      return;
+    }
+    final segment = value.fragments[index];
+    if (segment.start < 0 || segment.end <= segment.start) return;
+    final generation = ++_segmentPlaybackGeneration;
+    _segmentPlaybackActive = true;
+    value = value.copyWith(isPlaying: true);
+    unawaited(_playSegments([segment], generation));
+  }
+
+  /// Adds an empty segment spanning [start]–[end] seconds, in time order.
+  void addSegment(double start, double end) {
+    if (value.isReadOnly) return;
+    final duration = value.audioDuration.inMilliseconds / 1000.0;
+    final s = start.clamp(0.0, duration);
+    final e = end.clamp(0.0, duration);
+    if (e - s < 0.05) return;
+
+    final fragments = List<Segment>.from(value.fragments);
+    var insertIndex = fragments.length;
+    for (var i = 0; i < fragments.length; i++) {
+      if (!fragments[i].isComment &&
+          fragments[i].start >= 0 &&
+          fragments[i].start > s) {
+        insertIndex = i;
+        break;
+      }
+    }
+    fragments.insert(
+      insertIndex,
+      Segment(index: insertIndex, start: s, end: e),
+    );
+    final reindexed = [
+      for (var index = 0; index < fragments.length; index++)
+        Segment(
+          index: index,
+          start: fragments[index].start,
+          end: fragments[index].end,
+          text: fragments[index].text,
+          notes: fragments[index].notes,
+          language: fragments[index].language,
+          isComment: fragments[index].isComment,
+          audioPath: fragments[index].audioPath,
+        ),
+    ];
+    value = value.copyWith(
+      fragments: reindexed,
+      hasUnsavedChanges: true,
+      selectedFragmentIndex: insertIndex,
+    );
+    final audioPath = value.audioPath;
+    if (audioPath != null) unawaited(_saveSegments(audioPath, reindexed));
+  }
+
   List<Segment> _segmentsForPlayback() {
     final segments = value.fragments.where((segment) {
       if (segment.start < 0 || segment.end <= segment.start) return false;

@@ -31,6 +31,8 @@ class WaveformView extends StatefulWidget {
 
 class _WaveformViewState extends State<WaveformView> {
   int? _dragIndex;
+  double? _createStart;
+  double? _createEnd;
   bool _dragStart = true;
   static const double _hPadding = 40.0;
   SystemMouseCursor _cursor = SystemMouseCursors.basic;
@@ -316,17 +318,55 @@ class _WaveformViewState extends State<WaveformView> {
                         contentWidth,
                         totalSec,
                       );
+                    } else if (_createStart != null) {
+                      setState(() {
+                        _createEnd = _pxToSeconds(
+                          d.localPosition.dx,
+                          contentWidth,
+                          totalSec,
+                        ).clamp(0.0, totalSec);
+                      });
                     }
                   },
                   onHorizontalDragEnd: (_) {
                     if (_isPanZooming) return;
+                    final cs = _createStart;
+                    final ce = _createEnd;
+                    if (cs != null && ce != null) {
+                      widget.controller.addSegment(
+                        cs < ce ? cs : ce,
+                        cs < ce ? ce : cs,
+                      );
+                    }
                     setState(() {
+                      _createStart = null;
+                      _createEnd = null;
                       _dragIndex = null;
                       _cursor = SystemMouseCursors.basic;
                     });
                   },
                   child: Stack(
                     children: [
+                      if (_createStart != null && _createEnd != null)
+                        Positioned(
+                          left:
+                              _hPadding +
+                              (_createStart! < _createEnd!
+                                      ? _createStart!
+                                      : _createEnd!) /
+                                  totalSec *
+                                  contentWidth,
+                          width:
+                              (_createEnd! - _createStart!).abs() /
+                              totalSec *
+                              contentWidth,
+                          top: 0,
+                          bottom: 0,
+                          child: ColoredBox(
+                            color: Theme.of(context).colorScheme.primary
+                                .withValues(alpha: 0.3),
+                          ),
+                        ),
                       ValueListenableBuilder<Duration>(
                         valueListenable: widget.playbackNotifier,
                         builder: (context, currentPos, _) {
@@ -464,6 +504,10 @@ class _WaveformViewState extends State<WaveformView> {
         return;
       }
     }
+    setState(() {
+      _createStart = time.clamp(0.0, totalSec);
+      _createEnd = _createStart;
+    });
   }
 
   void _handleDragUpdate(double x, double contentWidth, double totalSec) {

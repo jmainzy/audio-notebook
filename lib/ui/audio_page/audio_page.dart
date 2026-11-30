@@ -10,6 +10,7 @@ import 'package:audionotebook/ui/audio_page/waveform/waveform_view.dart';
 import 'package:audionotebook/utils/dimens.dart';
 import 'package:audionotebook/utils/utils.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:logger/web.dart';
 
@@ -99,356 +100,387 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: const Text(
-          'Recording',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: Padding(
-        padding: EdgeInsets.fromLTRB(
-          Dimens.marginLarge,
-          Dimens.marginLarge,
-          Dimens.marginLarge,
-          Dimens.marginLarge * 2,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              entry.title,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xff292521),
-              ),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.space): () {
+          final focused = FocusManager.instance.primaryFocus?.context;
+          final typing =
+              focused?.findAncestorWidgetOfExactType<EditableText>() != null ||
+              focused?.widget is EditableText;
+          if (!typing && !widget.pageManager.value.isRecordingComment) {
+            widget.pageManager.togglePlayback();
+          }
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.arrow_back),
             ),
-            // Text(
-            //   entry.filename,
-            //   style: const TextStyle(
-            //     fontFamily: 'Arial',
-            //     color: Color(0xff887b70),
-            //   ),
-            // ),
-            SizedBox(height: Dimens.marginShort),
-            Text(
-              '${formatDate(context, entry.createdAt)}  ·  ${formatTime(context, entry.createdAt)}',
-              style: const TextStyle(
-                fontFamily: 'Arial',
-                color: Color(0xff887b70),
-              ),
+            title: const Text(
+              'Recording',
+              style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            SizedBox(height: Dimens.marginLarge),
-            Expanded(
-              child: ValueListenableBuilder<AudioPageState>(
-                valueListenable: widget.pageManager,
-                builder: (context, state, _) {
-                  // final position = snapshot.data ?? Duration.zero;
-                  return Column(
-                    children: [
-                      Row(
+          ),
+          body: Padding(
+            padding: EdgeInsets.fromLTRB(
+              Dimens.marginLarge,
+              Dimens.marginLarge,
+              Dimens.marginLarge,
+              Dimens.marginLarge * 2,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.title,
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xff292521),
+                  ),
+                ),
+                // Text(
+                //   entry.filename,
+                //   style: const TextStyle(
+                //     fontFamily: 'Arial',
+                //     color: Color(0xff887b70),
+                //   ),
+                // ),
+                SizedBox(height: Dimens.marginShort),
+                Text(
+                  '${formatDate(context, entry.createdAt)}  ·  ${formatTime(context, entry.createdAt)}',
+                  style: const TextStyle(
+                    fontFamily: 'Arial',
+                    color: Color(0xff887b70),
+                  ),
+                ),
+                SizedBox(height: Dimens.marginLarge),
+                Expanded(
+                  child: ValueListenableBuilder<AudioPageState>(
+                    valueListenable: widget.pageManager,
+                    builder: (context, state, _) {
+                      // final position = snapshot.data ?? Duration.zero;
+                      return Column(
                         children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton.icon(
-                              onPressed:
-                                  state.isSegmenting || state.isTranscribing
-                                  ? null
-                                  : () async {
-                                      try {
-                                        await runWithProgress(
-                                          context,
-                                          title: 'Detecting segments',
-                                          task: (control) => widget.pageManager
-                                              .detectSegments(control: control),
-                                        );
-                                      } catch (error) {
-                                        if (!context.mounted) return;
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'Speech detection failed: $error',
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                    },
-                              label: const Text('Detect Segments'),
-                            ),
-                          ),
-                          SizedBox(width: Dimens.marginShort),
-                          FilledButton.icon(
-                            onPressed:
-                                state.isTranscribing || state.isSegmenting
-                                ? null
-                                : () async {
-                                    try {
-                                      await runWithProgress(
-                                        context,
-                                        title: 'Transcribing',
-                                        task: (control) => widget.pageManager
-                                            .transcribe(control: control),
-                                      );
-                                    } catch (error) {
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
+                          Row(
+                            children: [
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: FilledButton.icon(
+                                  onPressed:
+                                      state.isSegmenting || state.isTranscribing
+                                      ? null
+                                      : () async {
+                                          try {
+                                            await runWithProgress(
+                                              context,
+                                              title: 'Detecting segments',
+                                              task: (control) => widget
+                                                  .pageManager
+                                                  .detectSegments(
+                                                    control: control,
+                                                  ),
+                                            );
+                                          } catch (error) {
+                                            if (!context.mounted) return;
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Speech detection failed: $error',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        },
+                                  label: const Text('Detect Segments'),
+                                ),
+                              ),
+                              SizedBox(width: Dimens.marginShort),
+                              FilledButton.icon(
+                                onPressed:
+                                    state.isTranscribing || state.isSegmenting
+                                    ? null
+                                    : () async {
+                                        try {
+                                          await runWithProgress(
+                                            context,
+                                            title: 'Transcribing',
+                                            task: (control) => widget
+                                                .pageManager
+                                                .transcribe(control: control),
+                                          );
+                                        } catch (error) {
+                                          if (!context.mounted) return;
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
                                             SnackBar(
                                               content: Text(
                                                 'Transcription failed: $error',
                                               ),
                                             ),
                                           );
-                                    }
-                                  },
-                            label: Text(
-                              state.isTranscribing
-                                  ? 'Transcribing...'
-                                  : 'Transcribe',
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 160,
-                        child: Container(
-                          width: double.infinity,
-                          padding: EdgeInsets.symmetric(
-                            vertical: Dimens.marginShort,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xffd97757)
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(
-                              Dimens.circleRadius,
-                            ),
-                          ),
-                          child: WaveformView(
-                            controller: widget.pageManager,
-                            state: state,
-                            scrollController: _waveScroll,
-                            playbackNotifier:
-                                widget.pageManager.playbackPosition,
-                          ),
-                        ),
-                      ),
-                      SizedBox(height: Dimens.marginShort),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatDuration(
-                              widget.pageManager.playbackPosition.value,
-                            ),
-                            style: const TextStyle(
-                              fontFamily: 'Arial',
-                              fontSize: 12,
-                              color: Color(0xff887b70),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            formatDuration(entry.duration),
-                            style: const TextStyle(
-                              fontFamily: 'Arial',
-                              fontSize: 12,
-                              color: Color(0xff887b70),
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: Dimens.marginShort),
-                      Row(
-                        children: [
-                          const Spacer(),
-                          PopupMenuButton<_SegmentAction>(
-                            tooltip: 'Segment actions',
-                            enabled:
-                                state.audioPath != null &&
-                                state.fragments.isNotEmpty &&
-                                !state.isReadOnly &&
-                                !state.isSegmenting &&
-                                !state.isTranscribing &&
-                                !state.isRecordingComment,
-                            icon: const Icon(Icons.more_vert),
-                            onSelected: _confirmSegmentAction,
-                            itemBuilder: (context) => const [
-                              PopupMenuItem(
-                                value: _SegmentAction.deleteAll,
-                                child: Text('Delete all segments'),
-                              ),
-                              PopupMenuItem(
-                                value: _SegmentAction.clearTranscriptions,
-                                child: Text('Clear all transcriptions'),
+                                        }
+                                      },
+                                label: Text(
+                                  state.isTranscribing
+                                      ? 'Transcribing...'
+                                      : 'Transcribe',
+                                ),
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                      // Expanded(child: _segmentList()),
-                      Expanded(
-                        child: FragmentList(
-                          fragments: state.fragments,
-                          playbackNotifier: widget.pageManager.playbackPosition,
-                          selectedIndex: state.selectedFragmentIndex,
-                          onSelect: widget.pageManager.selectFragment,
-                          onTextChanged: widget.pageManager.updateFragmentText,
-                          onNotesChanged:
-                              widget.pageManager.updateFragmentNotes,
-                          onLanguageChanged:
-                              widget.pageManager.updateFragmentLanguage,
-                          onAddComment:
-                              widget.pageManager.beginCommentRecording,
-                          isRecordingComment: state.isRecordingComment,
-                          onCapture: (i) => widget.pageManager
-                              .captureFragmentTiming(context, i),
-                          onClear: widget.pageManager.clearFragmentTiming,
-                          onDelete: widget.pageManager.deleteFragment,
-                          onJumpTo: (idx) {
-                            widget.pageManager.exitFocusMode();
-                            final frag = state.fragments[idx];
-                            widget.pageManager.seekTo(
-                              Duration(
-                                milliseconds: (frag.start * 1000).ceil(),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 160,
+                            child: Container(
+                              width: double.infinity,
+                              padding: EdgeInsets.symmetric(
+                                vertical: Dimens.marginShort,
                               ),
-                            );
-                          },
-                          onDoubleTap: (idx) {
-                            widget.pageManager.enterFocusMode(idx);
-                          },
-                          onExport: (int id, double start, double end) {
-                            widget.pageManager
-                                .exportClip(start, end)
-                                .then(
-                                  (String outPath) => {
-                                    if (mounted)
-                                      {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          SnackBar(
-                                            content: RichText(
-                                              text: TextSpan(
-                                                // style: defaultStyle,
-                                                children: <TextSpan>[
-                                                  TextSpan(
-                                                    text:
-                                                        'Clip saved to $outPath ',
+                              decoration: BoxDecoration(
+                                color: const Color(0xffd97757)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(
+                                  Dimens.circleRadius,
+                                ),
+                              ),
+                              child: WaveformView(
+                                controller: widget.pageManager,
+                                state: state,
+                                scrollController: _waveScroll,
+                                playbackNotifier:
+                                    widget.pageManager.playbackPosition,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: Dimens.marginShort),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                formatDuration(
+                                  widget.pageManager.playbackPosition.value,
+                                ),
+                                style: const TextStyle(
+                                  fontFamily: 'Arial',
+                                  fontSize: 12,
+                                  color: Color(0xff887b70),
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                formatDuration(entry.duration),
+                                style: const TextStyle(
+                                  fontFamily: 'Arial',
+                                  fontSize: 12,
+                                  color: Color(0xff887b70),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: Dimens.marginShort),
+                          Row(
+                            children: [
+                              const Spacer(),
+                              PopupMenuButton<_SegmentAction>(
+                                tooltip: 'Segment actions',
+                                enabled:
+                                    state.audioPath != null &&
+                                    state.fragments.isNotEmpty &&
+                                    !state.isReadOnly &&
+                                    !state.isSegmenting &&
+                                    !state.isTranscribing &&
+                                    !state.isRecordingComment,
+                                icon: const Icon(Icons.more_vert),
+                                onSelected: _confirmSegmentAction,
+                                itemBuilder: (context) => const [
+                                  PopupMenuItem(
+                                    value: _SegmentAction.deleteAll,
+                                    child: Text('Delete all segments'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _SegmentAction.clearTranscriptions,
+                                    child: Text('Clear all transcriptions'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          // Expanded(child: _segmentList()),
+                          Expanded(
+                            child: FragmentList(
+                              fragments: state.fragments,
+                              playbackNotifier:
+                                  widget.pageManager.playbackPosition,
+                              selectedIndex: state.selectedFragmentIndex,
+                              onSelect: widget.pageManager.selectFragment,
+                              onTextChanged:
+                                  widget.pageManager.updateFragmentText,
+                              onNotesChanged:
+                                  widget.pageManager.updateFragmentNotes,
+                              onLanguageChanged:
+                                  widget.pageManager.updateFragmentLanguage,
+                              onAddComment:
+                                  widget.pageManager.beginCommentRecording,
+                              isRecordingComment: state.isRecordingComment,
+                              onCapture: (i) => widget.pageManager
+                                  .captureFragmentTiming(context, i),
+                              onClear: widget.pageManager.clearFragmentTiming,
+                              onDelete: widget.pageManager.deleteFragment,
+                              onJumpTo: (idx) {
+                                widget.pageManager.exitFocusMode();
+                                final frag = state.fragments[idx];
+                                if (!state.isPlaying) {
+                                  widget.pageManager.playSegment(idx);
+                                  return;
+                                }
+                                widget.pageManager.seekTo(
+                                  Duration(
+                                    milliseconds: (frag.start * 1000).ceil(),
+                                  ),
+                                );
+                              },
+                              onDoubleTap: (idx) {
+                                widget.pageManager.enterFocusMode(idx);
+                              },
+                              onExport: (int id, double start, double end) {
+                                widget.pageManager
+                                    .exportClip(start, end)
+                                    .then(
+                                      (String outPath) => {
+                                        if (mounted)
+                                          {
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              SnackBar(
+                                                content: RichText(
+                                                  text: TextSpan(
+                                                    // style: defaultStyle,
+                                                    children: <TextSpan>[
+                                                      TextSpan(
+                                                        text:
+                                                            'Clip saved to $outPath ',
+                                                      ),
+                                                      TextSpan(
+                                                        text: 'Show',
+                                                        style: TextStyle(
+                                                          color: Colors.blue,
+                                                        ),
+                                                        recognizer:
+                                                            TapGestureRecognizer()
+                                                              ..onTap = () {
+                                                                widget
+                                                                    .pageManager
+                                                                    .openNativeFileManager(
+                                                                      outPath,
+                                                                    );
+                                                              },
+                                                      ),
+                                                    ],
                                                   ),
-                                                  TextSpan(
-                                                    text: 'Show',
-                                                    style: TextStyle(
-                                                      color: Colors.blue,
-                                                    ),
-                                                    recognizer:
-                                                        TapGestureRecognizer()
-                                                          ..onTap = () {
-                                                            widget.pageManager
-                                                                .openNativeFileManager(
-                                                                  outPath,
-                                                                );
-                                                          },
-                                                  ),
-                                                ],
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ),
+                                          },
                                       },
-                                  },
-                                );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: DropdownButton<PlaybackMode>(
-                                value: state.playbackMode,
-                                isDense: true,
-                                items: PlaybackMode.values
-                                    .map(
-                                      (mode) => DropdownMenuItem(
-                                        value: mode,
-                                        child: Text(switch (mode) {
-                                          PlaybackMode.fullRecording =>
-                                            'Full Recording',
-                                          PlaybackMode.segments => 'Segments',
-                                          PlaybackMode.transcribed =>
-                                            'Transcribed',
-                                        }),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (mode) {
-                                  if (mode != null) {
-                                    widget.pageManager.setPlaybackMode(mode);
-                                  }
-                                },
-                              ),
+                                    );
+                              },
                             ),
                           ),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: state.isRecordingComment
-                                  ? Colors.red.shade700
-                                  : const Color(0xff292521),
-                              borderRadius: BorderRadius.circular(32),
-                            ),
-                            child: IconButton(
-                              onPressed: state.audioPath == null
-                                  ? null
-                                  : state.isRecordingComment
-                                  ? widget.pageManager.stopCommentRecording
-                                  : widget.pageManager.togglePlayback,
-                              tooltip: state.isRecordingComment
-                                  ? 'Stop comment recording'
-                                  : state.isPlaying
-                                  ? 'Pause recording'
-                                  : 'Play recording',
-                              icon: Icon(
-                                state.isRecordingComment
-                                    ? Icons.stop
-                                    : state.isPlaying
-                                    ? Icons.pause
-                                    : Icons.play_arrow,
-                                color: Colors.white,
-                                size: 30,
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: DropdownButton<PlaybackMode>(
+                                    value: state.playbackMode,
+                                    isDense: true,
+                                    items: PlaybackMode.values
+                                        .map(
+                                          (mode) => DropdownMenuItem(
+                                            value: mode,
+                                            child: Text(switch (mode) {
+                                              PlaybackMode.fullRecording =>
+                                                'Full Recording',
+                                              PlaybackMode.segments =>
+                                                'Segments',
+                                              PlaybackMode.transcribed =>
+                                                'Transcribed',
+                                            }),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (mode) {
+                                      if (mode != null) {
+                                        widget.pageManager.setPlaybackMode(
+                                          mode,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                ),
                               ),
-                            ),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: state.isRecordingComment
+                                      ? Colors.red.shade700
+                                      : const Color(0xff292521),
+                                  borderRadius: BorderRadius.circular(32),
+                                ),
+                                child: IconButton(
+                                  onPressed: state.audioPath == null
+                                      ? null
+                                      : state.isRecordingComment
+                                      ? widget.pageManager.stopCommentRecording
+                                      : widget.pageManager.togglePlayback,
+                                  tooltip: state.isRecordingComment
+                                      ? 'Stop comment recording'
+                                      : state.isPlaying
+                                      ? 'Pause recording'
+                                      : 'Play recording',
+                                  icon: Icon(
+                                    state.isRecordingComment
+                                        ? Icons.stop
+                                        : state.isPlaying
+                                        ? Icons.pause
+                                        : Icons.play_arrow,
+                                    color: Colors.white,
+                                    size: 30,
+                                  ),
+                                ),
+                              ),
+                              const Expanded(child: SizedBox()),
+                            ],
                           ),
-                          const Expanded(child: SizedBox()),
                         ],
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Text(
-                  'This file could not be loaded.',
-                  style: TextStyle(
-                    fontFamily: 'Arial',
-                    color: Theme.of(context).colorScheme.error,
+                      );
+                    },
                   ),
                 ),
-              ),
-          ],
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text(
+                      'This file could not be loaded.',
+                      style: TextStyle(
+                        fontFamily: 'Arial',
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
