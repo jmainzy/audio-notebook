@@ -21,6 +21,7 @@ class FragmentList extends StatefulWidget {
   final void Function(int, String) onNotesChanged;
   final void Function(int, SegmentLanguage) onLanguageChanged;
   final void Function(int) onAddComment;
+  final void Function(int)? onRerunAsr;
   final bool isRecordingComment;
 
   const FragmentList({
@@ -40,6 +41,7 @@ class FragmentList extends StatefulWidget {
     required this.onNotesChanged,
     required this.onLanguageChanged,
     required this.onAddComment,
+    required this.onRerunAsr,
     required this.isRecordingComment,
   });
 
@@ -50,7 +52,6 @@ class FragmentList extends StatefulWidget {
 class _StudioFragmentListState extends State<FragmentList> {
   final ItemScrollController _itemScrollController = ItemScrollController();
   int _lastActiveIndex = -1;
-  int? _hoveredGap;
 
   @override
   void initState() {
@@ -119,12 +120,10 @@ class _StudioFragmentListState extends State<FragmentList> {
 
             final isSelected = widget.selectedIndex == i;
 
-            final bool isHighlighted = isPlaying || (isSelected && !hasTime);
-
             return SegmentCard(
               segment: f,
               isPlaying: isPlaying,
-              isSelected: isHighlighted,
+              isSelected: isSelected,
               onTap: () {
                 widget.onSelect(i);
                 if (hasTime) widget.onJumpTo(i);
@@ -139,43 +138,21 @@ class _StudioFragmentListState extends State<FragmentList> {
               onExport: () {
                 widget.onExport(i, f.start, f.end);
               },
+              onAddComment: widget.isRecordingComment
+                  ? null
+                  : () => widget.onAddComment(i + 1),
+              onRerunAsr:
+                  widget.onRerunAsr != null &&
+                      hasTime &&
+                      f.start.isFinite &&
+                      f.end.isFinite &&
+                      f.end > f.start
+                  ? () => widget.onRerunAsr!(i)
+                  : null,
             );
           },
-          separatorBuilder: (BuildContext context, int index) {
-            final isHovered = _hoveredGap == index;
-            return MouseRegion(
-              onEnter: (_) => setState(() => _hoveredGap = index),
-              onExit: (_) {
-                if (_hoveredGap == index) {
-                  setState(() => _hoveredGap = null);
-                }
-              },
-              child: SizedBox(
-                height: Dimens.marginShort,
-                child: Center(
-                  child: AnimatedOpacity(
-                    opacity: isHovered ? 1 : 0,
-                    duration: const Duration(milliseconds: 120),
-                    child: IgnorePointer(
-                      ignoring: !isHovered,
-                      child: IconButton(
-                        tooltip: 'Add comment recording',
-                        onPressed: widget.isRecordingComment
-                            ? null
-                            : () => widget.onAddComment(index + 1),
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        icon: const Icon(Icons.add_circle, size: 22),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
+          separatorBuilder: (context, index) =>
+              SizedBox(height: 1, child: Container(color: Colors.grey)),
         );
       },
     );

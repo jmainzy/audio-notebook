@@ -103,6 +103,23 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
 
   static const _savePanel = MethodChannel('audionotebook/save_panel');
 
+  Future<void> _rerunSegmentAsr(int index) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await runWithProgress(
+        context,
+        title: 'Transcribing segment',
+        task: (control) =>
+            widget.pageManager.transcribeSegment(index, control: control),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Transcription failed: $error')));
+    }
+  }
+
   Future<void> _export() async {
     final state = widget.pageManager.value;
     final audioPath = state.audioPath ?? '';
@@ -136,17 +153,50 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.space): () {
-          final focused = FocusManager.instance.primaryFocus?.context;
-          final typing =
-              focused?.findAncestorWidgetOfExactType<EditableText>() != null ||
-              focused?.widget is EditableText;
-          if (!typing && !widget.pageManager.value.isRecordingComment) {
-            widget.pageManager.togglePlayback();
+    // Keep keyboard focus on this page when an editor is unfocused.
+    return FocusScope(
+      skipTraversal: true,
+      onKeyEvent: (_, event) {
+        final keyboard = HardwareKeyboard.instance;
+        final isSpace = const SingleActivator(LogicalKeyboardKey.space)
+            .accepts(event, keyboard);
+        final isDelete =
+            const SingleActivator(LogicalKeyboardKey.delete)
+                .accepts(event, keyboard) ||
+            const SingleActivator(LogicalKeyboardKey.backspace)
+                .accepts(event, keyboard);
+        if (!isSpace && !isDelete) {
+          return KeyEventResult.ignored;
+        }
+        final focused = FocusManager.instance.primaryFocus?.context;
+        final typing =
+            focused?.findAncestorWidgetOfExactType<EditableText>() != null ||
+            focused?.widget is EditableText;
+        if (typing) {
+          // Space goes to the platform; deletion also needs Flutter's text shortcuts.
+          return isSpace
+              ? KeyEventResult.skipRemainingHandlers
+              : KeyEventResult.ignored;
+        }
+        if (isDelete) {
+          final state = widget.pageManager.value;
+          final index = state.selectedFragmentIndex;
+          if (index == null ||
+              index < 0 ||
+              index >= state.fragments.length ||
+              state.isReadOnly) {
+            return KeyEventResult.ignored;
           }
-        },
+          if (event is! KeyRepeatEvent) {
+            widget.pageManager.deleteFragment(index);
+          }
+          return KeyEventResult.handled;
+        }
+        if (!widget.pageManager.value.isRecordingComment &&
+            event is! KeyRepeatEvent) {
+          widget.pageManager.togglePlayback();
+        }
+        return KeyEventResult.handled;
       },
       child: Focus(
         autofocus: true,
@@ -158,8 +208,8 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
               onPressed: () => Navigator.pop(context),
               icon: const Icon(Icons.arrow_back),
             ),
-            title: const Text(
-              'Recording',
+            title: Text(
+              entry.title,
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             actions: [
@@ -174,34 +224,37 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
           body: Padding(
             padding: EdgeInsets.fromLTRB(
               Dimens.marginLarge,
-              Dimens.marginLarge,
+              Dimens.marginShort,
               Dimens.marginLarge,
               Dimens.marginLarge * 2,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  entry.title,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xff292521),
-                  ),
-                ),
-                // Text(
-                //   entry.filename,
-                //   style: const TextStyle(
-                //     fontFamily: 'Arial',
-                //     color: Color(0xff887b70),
-                //   ),
-                // ),
-                SizedBox(height: Dimens.marginShort),
-                Text(
-                  '${formatDate(context, entry.createdAt)}  ·  ${formatTime(context, entry.createdAt)}',
-                  style: const TextStyle(
-                    fontFamily: 'Arial',
-                    color: Color(0xff887b70),
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      entry.filename,
+                      style: const TextStyle(
+                        fontFamily: 'Arial',
+                        color: Color(0xff887b70),
+                      ),
+                    ),
+                    Text(
+                      '  •  ',
+                      style: const TextStyle(
+                        fontFamily: 'Arial',
+                        color: Color(0xff887b70),
+                      ),
+                    ),
+                    Text(
+                      '${formatDate(context, entry.createdAt)}  ·  ${formatTime(context, entry.createdAt)}',
+                      style: const TextStyle(
+                        fontFamily: 'Arial',
+                        color: Color(0xff887b70),
+                      ),
+                    ),
+                  ],
                 ),
                 SizedBox(height: Dimens.marginLarge),
                 Expanded(
@@ -279,6 +332,29 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                                       : 'Transcribe',
                                 ),
                               ),
+                              const Spacer(),
+                              PopupMenuButton<_SegmentAction>(
+                                tooltip: 'Segment actions',
+                                enabled:
+                                    state.audioPath != null &&
+                                    state.fragments.isNotEmpty &&
+                                    !state.isReadOnly &&
+                                    !state.isSegmenting &&
+                                    !state.isTranscribing &&
+                                    !state.isRecordingComment,
+                                icon: const Icon(Icons.more_vert),
+                                onSelected: _confirmSegmentAction,
+                                itemBuilder: (context) => const [
+                                  PopupMenuItem(
+                                    value: _SegmentAction.deleteAll,
+                                    child: Text('Delete all segments'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _SegmentAction.clearTranscriptions,
+                                    child: Text('Clear all transcriptions'),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                           const SizedBox(height: 12),
@@ -331,33 +407,6 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                             ],
                           ),
                           SizedBox(height: Dimens.marginShort),
-                          Row(
-                            children: [
-                              const Spacer(),
-                              PopupMenuButton<_SegmentAction>(
-                                tooltip: 'Segment actions',
-                                enabled:
-                                    state.audioPath != null &&
-                                    state.fragments.isNotEmpty &&
-                                    !state.isReadOnly &&
-                                    !state.isSegmenting &&
-                                    !state.isTranscribing &&
-                                    !state.isRecordingComment,
-                                icon: const Icon(Icons.more_vert),
-                                onSelected: _confirmSegmentAction,
-                                itemBuilder: (context) => const [
-                                  PopupMenuItem(
-                                    value: _SegmentAction.deleteAll,
-                                    child: Text('Delete all segments'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: _SegmentAction.clearTranscriptions,
-                                    child: Text('Clear all transcriptions'),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
                           // Expanded(child: _segmentList()),
                           Expanded(
                             child: FragmentList(
@@ -374,6 +423,14 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                                   widget.pageManager.updateFragmentLanguage,
                               onAddComment:
                                   widget.pageManager.beginCommentRecording,
+                              onRerunAsr:
+                                  state.audioPath != null &&
+                                      !state.isReadOnly &&
+                                      !state.isSegmenting &&
+                                      !state.isTranscribing &&
+                                      !state.isRecordingComment
+                                  ? _rerunSegmentAsr
+                                  : null,
                               isRecordingComment: state.isRecordingComment,
                               onCapture: (i) => widget.pageManager
                                   .captureFragmentTiming(context, i),
@@ -443,24 +500,31 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
                           const SizedBox(height: 16),
                           Row(
                             children: [
+                              Text('Play Mode: '),
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
                                   child: DropdownButton<PlaybackMode>(
                                     value: state.playbackMode,
                                     isDense: true,
+                                    icon: Container(),
                                     items: PlaybackMode.values
                                         .map(
                                           (mode) => DropdownMenuItem(
                                             value: mode,
-                                            child: Text(switch (mode) {
-                                              PlaybackMode.fullRecording =>
-                                                'Full Recording',
-                                              PlaybackMode.segments =>
-                                                'Segments',
-                                              PlaybackMode.transcribed =>
-                                                'Transcribed',
-                                            }),
+                                            child: Text(
+                                              switch (mode) {
+                                                PlaybackMode.fullRecording =>
+                                                  'Full Recording',
+                                                PlaybackMode.segments =>
+                                                  'Segments',
+                                                PlaybackMode.transcribed =>
+                                                  'Transcribed',
+                                              },
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodyMedium,
+                                            ),
                                           ),
                                         )
                                         .toList(),

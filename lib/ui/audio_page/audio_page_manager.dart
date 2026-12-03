@@ -23,7 +23,7 @@ Logger logger = Logger();
 
 class AudioPageManager extends ValueNotifier<AudioPageState> {
   final AudioService _audioService = AudioService();
-  final TranscriptionService _transcriptionService = TranscriptionService();
+  final TranscriptionService _transcriptionService;
   final LanguageId _languageService = LanguageId();
   final playbackPosition = ValueNotifier(Duration.zero);
   // final asrController = WhisperController();
@@ -32,7 +32,9 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
   int? _commentInsertIndex;
   Future<void> _saveQueue = Future<void>.value();
 
-  AudioPageManager() : super(AudioPageState(zoomLevel: 10.0)) {
+  AudioPageManager({TranscriptionService? transcriptionService})
+    : _transcriptionService = transcriptionService ?? TranscriptionService(),
+      super(AudioPageState(zoomLevel: 10.0)) {
     _audioService.positionStream.listen((pos) {
       playbackPosition.value = pos;
     });
@@ -48,6 +50,7 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
         audioPath: filepath,
         audioDuration: duration,
         fragments: const [],
+        clearSelection: true,
       );
       await _restoreSegments(filepath);
       _generateWaveform(filepath);
@@ -106,7 +109,7 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
             text: detected[index].text,
           ),
       ];
-      value = value.copyWith(fragments: segments);
+      value = value.copyWith(fragments: segments, clearSelection: true);
       await _saveSegments(audioPath, segments, rethrowOnError: true);
       if (segments.isEmpty) return;
 
@@ -310,8 +313,84 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
     }
   }
 
+  Future<void> transcribeSegment(int index, {PipelineControl? control}) async {
+    if (value.isTranscribing ||
+        value.isSegmenting ||
+        value.isReadOnly ||
+        value.isRecordingComment) {
+      throw StateError('Transcription is not available right now.');
+    }
+    final audioPath = value.audioPath;
+    if (audioPath == null) throw StateError('No audio file is loaded.');
+    if (index < 0 || index >= value.fragments.length) {
+      throw RangeError.index(index, value.fragments, 'index');
+    }
+    final segment = value.fragments[index];
+    final start = segment.start;
+    final end = segment.end;
+    if (segment.isComment ||
+        !start.isFinite ||
+        !end.isFinite ||
+        start < 0 ||
+        end <= start) {
+      throw StateError('The segment must have valid audio timing.');
+    }
+
+    value = value.copyWith(isTranscribing: true);
+    File? decoded;
+    try {
+      control?.check();
+      control?.report(0, label: 'Preparing audio');
+      decoded = await _transcriptionService.prepareAudio(audioPath);
+      control?.check();
+      control?.report(0.3, label: 'Transcribing');
+      final results = await _transcriptionService.transcribe(
+        decoded,
+        [(start: start, end: end)],
+        [segment.language],
+        control?.scoped(0.3, 1),
+      );
+      control?.check();
+      if (results.length != 1) {
+        throw StateError('Transcription returned an unexpected result count.');
+      }
+      if (value.audioPath != audioPath) {
+        throw StateError('The recording changed during transcription.');
+      }
+      final fragments = List<Segment>.from(value.fragments);
+      final currentIndex = fragments.indexOf(segment);
+      if (value.isReadOnly ||
+          currentIndex < 0 ||
+          segment.start != start ||
+          segment.end != end) {
+        throw StateError('The segment changed during transcription.');
+      }
+      fragments[currentIndex] = Segment(
+        index: segment.index,
+        start: start,
+        end: end,
+        text: results.single,
+        notes: segment.notes,
+        language: segment.language,
+        isComment: segment.isComment,
+        audioPath: segment.audioPath,
+      );
+      value = value.copyWith(fragments: fragments, hasUnsavedChanges: true);
+      await _saveSegments(audioPath, fragments, rethrowOnError: true);
+    } finally {
+      try {
+        if (decoded != null) await decoded.parent.delete(recursive: true);
+      } finally {
+        value = value.copyWith(isTranscribing: false);
+      }
+    }
+  }
+
   void selectFragment(int? index) {
-    value = value.copyWith(selectedFragmentIndex: index);
+    value = value.copyWith(
+      selectedFragmentIndex: index,
+      clearSelection: index == null,
+    );
   }
 
   Future<void> deleteAllSegments(String audioPath) async {

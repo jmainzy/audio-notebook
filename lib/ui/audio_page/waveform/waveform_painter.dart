@@ -17,6 +17,7 @@ class WaveformPainter extends CustomPainter {
 
   final double contentWidth;
   final double padding;
+  final int? selectedFragmentIndex;
 
   WaveformPainter({
     required this.waveform,
@@ -30,6 +31,7 @@ class WaveformPainter extends CustomPainter {
     required this.pinnedColor,
     required this.contentWidth,
     required this.padding,
+    this.selectedFragmentIndex,
   });
 
   @override
@@ -93,6 +95,15 @@ class WaveformPainter extends CustomPainter {
           Rect.fromLTRB(xStart + 1, 1, xEnd - 1, size.height - 1),
           Paint()
             ..color = Color.fromRGBO(255, 255, 255, 1.0)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+      }
+      if (frag.index == selectedFragmentIndex) {
+        canvas.drawRect(
+          Rect.fromLTRB(xStart + 1, 1, xEnd - 1, size.height - 1),
+          Paint()
+            ..color = const Color(0xff000000)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2,
         );

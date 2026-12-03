@@ -20,6 +20,8 @@ class SegmentCard extends StatefulWidget {
     required this.onLanguageChanged,
     required this.onDelete,
     required this.onExport,
+    required this.onAddComment,
+    required this.onRerunAsr,
     this.onDoubleTap,
     this.onClear,
   });
@@ -33,6 +35,8 @@ class SegmentCard extends StatefulWidget {
   final ValueChanged<SegmentLanguage> onLanguageChanged;
   final VoidCallback onDelete;
   final VoidCallback onExport;
+  final VoidCallback? onAddComment;
+  final VoidCallback? onRerunAsr;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onClear;
 
@@ -73,7 +77,9 @@ class _SegmentCardState extends State<SegmentCard> {
     _textFocusNode
       ..removeListener(_handleTextFocusChange)
       ..dispose();
-    if (_isEditingNotes) widget.onNotesChanged(_notesController.text);
+    if (_isEditingNotes && _notesController.text != widget.segment.notes) {
+      widget.onNotesChanged(_notesController.text);
+    }
     _notesFocusNode
       ..removeListener(_handleNotesFocusChange)
       ..dispose();
@@ -104,33 +110,46 @@ class _SegmentCardState extends State<SegmentCard> {
     if (!_notesFocusNode.hasFocus) _finishEditingNotes();
   }
 
+  void _startEditingNotes() {
+    setState(() => _isEditingNotes = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isEditingNotes) _notesFocusNode.requestFocus();
+    });
+  }
+
   void _finishEditingNotes() {
     if (!_isEditingNotes) return;
-    _isEditingNotes = false;
-    widget.onNotesChanged(_notesController.text);
+    setState(() => _isEditingNotes = false);
+    if (_notesController.text != widget.segment.notes) {
+      widget.onNotesChanged(_notesController.text);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final languageColor = widget.segment.language.color;
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: widget.isSelected ? Colors.amber.shade800 : Colors.transparent,
+          color: widget.isSelected ? Colors.black : Colors.transparent,
           width: 2,
+          // strokeAlign: BorderSide.strokeAlignOutside,
         ),
       ),
       child: Material(
-        color: languageColor.withValues(alpha: widget.isSelected ? 0.3 : 0.15),
-        borderRadius: BorderRadius.circular(8),
+        color: Theme.of(context).colorScheme.surfaceBright.withValues(
+          alpha: widget.isSelected || widget.isPlaying ? 0.9 : 0.15,
+        ),
         child: InkWell(
           onTap: widget.onTap,
           onDoubleTap: widget.onDoubleTap,
-          borderRadius: BorderRadius.circular(8),
           focusColor: Colors.white10,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: EdgeInsets.fromLTRB(
+              Dimens.marginLarge,
+              Dimens.marginShort,
+              Dimens.marginLarge,
+              Dimens.marginLarge,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -141,22 +160,76 @@ class _SegmentCardState extends State<SegmentCard> {
                         children: [
                           Expanded(
                             child: widget.segment.isComment
-                                ? Text(
-                                    'Comment',
-                                    style: TextStyle(
-                                      color: widget.segment.language.color,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                ? Row(
+                                    children: [
+                                      Icon(Icons.play_arrow),
+                                      Expanded(
+                                        child: MiniWaveform(
+                                          audioPath: 'assets/sample.wav',
+                                        ),
+                                      ),
+                                    ],
                                   )
-                                : Text(
-                                    '${formatDuration(Duration(milliseconds: (widget.segment.start * 1000).round()))} - ${formatDuration(Duration(milliseconds: (widget.segment.end * 1000).round()))}',
-                                    style: const TextStyle(
-                                      fontFamily: 'Arial',
-                                      fontSize: 12,
-                                      color: Color(0xff887b70),
+                                : _isEditingText
+                                ? TextField(
+                                    controller: _textController,
+                                    focusNode: _textFocusNode,
+                                    minLines: 1,
+                                    maxLines: 3,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    decoration: const InputDecoration(
+                                      hintText: '...',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onTapOutside: (_) =>
+                                        _textFocusNode.unfocus(),
+                                    onSubmitted: (_) =>
+                                        _textFocusNode.unfocus(),
+                                  )
+                                : InkWell(
+                                    onTap: _startEditingText,
+                                    child: SizedBox(
+                                      width: double.infinity,
+                                      child: Text(
+                                        widget.segment.text.isEmpty
+                                            ? '...'
+                                            : widget.segment.text,
+                                        maxLines: 1,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodyMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
                           ),
+                          widget.segment.isComment
+                              ? Text(
+                                  'Comment',
+                                  style: TextStyle(
+                                    color: widget.segment.language.color,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                )
+                              : Text(
+                                  '${formatDuration(Duration(milliseconds: (widget.segment.start * 1000).round()))} - ${formatDuration(Duration(milliseconds: (widget.segment.end * 1000).round()))}',
+                                  style: const TextStyle(
+                                    fontFamily: 'Arial',
+                                    fontSize: 12,
+                                    color: Color(0xff887b70),
+                                  ),
+                                ),
+                          if (!widget.segment.isComment)
+                            IconButton(
+                              tooltip: 'Rerun ASR',
+                              onPressed: widget.onRerunAsr,
+                              icon: const Icon(Icons.refresh, size: 18),
+                            ),
                           if (!widget.segment.isComment)
                             IconButton(
                               tooltip: 'Export clip',
@@ -217,63 +290,69 @@ class _SegmentCardState extends State<SegmentCard> {
                           ),
                         ],
                       ),
-                      SizedBox(height: Dimens.marginShort),
-                      if (widget.segment.isComment)
-                        Row(
-                          children: [
-                            Icon(Icons.play_arrow),
-                            Expanded(
-                              child: MiniWaveform(
-                                audioPath: 'assets/sample.wav',
-                              ),
-                            ),
-                          ],
-                        )
-                      else if (_isEditingText)
-                        TextField(
-                          controller: _textController,
-                          focusNode: _textFocusNode,
-                          minLines: 1,
-                          maxLines: 3,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: const InputDecoration(
-                            hintText: '...',
-                            isDense: true,
-                            border: OutlineInputBorder(),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: _isEditingNotes
+                                ? TextField(
+                                    controller: _notesController,
+                                    focusNode: _notesFocusNode,
+                                    minLines: 1,
+                                    maxLines: 2,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium,
+                                    decoration: const InputDecoration(
+                                      hintText: 'Notes',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onChanged: (_) => _isEditingNotes = true,
+                                    onTapOutside: (_) =>
+                                        _notesFocusNode.unfocus(),
+                                    onSubmitted: (_) =>
+                                        _notesFocusNode.unfocus(),
+                                  )
+                                : _notesController.text.isNotEmpty
+                                ? InkWell(
+                                    onTap: _startEditingNotes,
+                                    child: Text(
+                                      _notesController.text,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w300,
+                                          ),
+                                    ),
+                                  )
+                                : InkWell(
+                                    onTap: _startEditingNotes,
+                                    child: Text(
+                                      "+                     ",
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w300,
+                                          ),
+                                    ),
+                                  ),
                           ),
-                          onTapOutside: (_) => _textFocusNode.unfocus(),
-                          onSubmitted: (_) => _textFocusNode.unfocus(),
-                        )
-                      else
-                        InkWell(
-                          onTap: _startEditingText,
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: Text(
-                              widget.segment.text.isEmpty
-                                  ? '...'
-                                  : widget.segment.text,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          IconButton(
+                            tooltip: 'Insert voice recording',
+                            onPressed: widget.onAddComment,
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 32,
+                              height: 32,
                             ),
+                            icon: const Icon(Icons.mic, size: 20),
                           ),
-                        ),
-                      SizedBox(height: Dimens.marginShort),
-                      TextField(
-                        controller: _notesController,
-                        focusNode: _notesFocusNode,
-                        minLines: 1,
-                        maxLines: 2,
-                        textCapitalization: TextCapitalization.sentences,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                        decoration: const InputDecoration(
-                          hintText: 'Notes',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        onChanged: (_) => _isEditingNotes = true,
-                        onTapOutside: (_) => _notesFocusNode.unfocus(),
-                        onSubmitted: (_) => _notesFocusNode.unfocus(),
+                        ],
                       ),
                     ],
                   ),

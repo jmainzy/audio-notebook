@@ -196,8 +196,8 @@ class _WaveformViewState extends State<WaveformView> {
           }
         }
 
-        // --- HELPER: Handles horizontal panning ---
-        void applyPan(double panDelta) {
+        // --- HELPER: Handles horizontal scrolling ---
+        void applyScroll(double panDelta) {
           if (panDelta == 0 || !widget.scrollController.hasClients) return;
           final currentOffset = widget.scrollController.offset;
           widget.scrollController.jumpTo(
@@ -208,12 +208,10 @@ class _WaveformViewState extends State<WaveformView> {
           );
         }
 
-        return Listener(
-          behavior: HitTestBehavior.opaque,
-
-          // 1. STANDARD MOUSE WHEELS
-          onPointerSignal: (event) {
-            if (event is PointerScrollEvent) {
+        void handlePointerSignal(PointerSignalEvent event) {
+          if (event is PointerScrollEvent) {
+            // Claim wheel events before the scrollable can handle them twice.
+            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
               final keys = HardwareKeyboard.instance.logicalKeysPressed;
               final isControl =
                   keys.contains(LogicalKeyboardKey.controlLeft) ||
@@ -228,16 +226,25 @@ class _WaveformViewState extends State<WaveformView> {
                 final delta = event.scrollDelta.dy != 0
                     ? event.scrollDelta.dy
                     : event.scrollDelta.dx;
-                applyPan(delta);
-              } else if (isControl ||
-                  event.scrollDelta.dy.abs() > event.scrollDelta.dx.abs()) {
+                applyScroll(delta);
+              } else if (isControl) {
                 // Negative dy means scrolling UP. We want wheel up = Zoom IN.
-                applyZoom(-event.scrollDelta.dy * 0.01, event.localPosition.dx);
+                final viewport = ctx.findRenderObject()! as RenderBox;
+                final viewportX = viewport.globalToLocal(event.position).dx;
+                applyZoom(-event.scrollDelta.dy * 0.01, viewportX);
               } else {
-                applyPan(event.scrollDelta.dx);
+                final delta =
+                    event.scrollDelta.dy.abs() > event.scrollDelta.dx.abs()
+                    ? event.scrollDelta.dy
+                    : event.scrollDelta.dx;
+                applyScroll(-delta);
               }
-            }
-          },
+            });
+          }
+        }
+
+        return Listener(
+          behavior: HitTestBehavior.opaque,
 
           // 2. MAC TRACKPADS (Two-finger swipe)
           onPointerPanZoomStart: (_) {
@@ -268,7 +275,7 @@ class _WaveformViewState extends State<WaveformView> {
             // Horizontal 2-finger swipe = PAN
             else if (event.panDelta.dx.abs() > 0) {
               // Trackpad panDelta is inverted relative to scrollDelta
-              applyPan(-event.panDelta.dx);
+              applyScroll(-event.panDelta.dx);
             }
           },
 
@@ -276,122 +283,137 @@ class _WaveformViewState extends State<WaveformView> {
             controller: widget.scrollController,
             thumbVisibility: true,
             interactive: true,
-            child: SingleChildScrollView(
-              controller: widget.scrollController,
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
-              child: MouseRegion(
-                cursor: _cursor,
-                hitTestBehavior: HitTestBehavior.opaque,
-                onHover: (event) => _handleHover(
-                  event.localPosition.dx,
-                  contentWidth,
-                  totalSec,
-                ),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (d) =>
-                      _handleTap(d.localPosition.dx, contentWidth, totalSec),
-                  onDoubleTapDown: (d) => _handleDoubleTap(
-                    d.localPosition.dx,
-                    contentWidth,
-                    totalSec,
-                  ),
-                  onSecondaryTapDown: (d) => _handleRightClick(
-                    d.localPosition.dx,
-                    contentWidth,
-                    totalSec,
-                  ),
-                  onHorizontalDragStart: (d) {
-                    if (_isPanZooming) return;
-                    _handleDragStart(
-                      d.localPosition.dx,
+            child: ScrollConfiguration(
+              // Waveform drags edit segments; only the scrollbar should drag.
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(dragDevices: <PointerDeviceKind>{}),
+              child: SingleChildScrollView(
+                controller: widget.scrollController,
+                scrollDirection: Axis.horizontal,
+                child: Listener(
+                  onPointerSignal: handlePointerSignal,
+                  child: MouseRegion(
+                    cursor: _cursor,
+                    hitTestBehavior: HitTestBehavior.opaque,
+                    onHover: (event) => _handleHover(
+                      event.localPosition.dx,
                       contentWidth,
                       totalSec,
-                    );
-                  },
-                  onHorizontalDragUpdate: (d) {
-                    if (_isPanZooming) return;
-                    if (_dragIndex != null) {
-                      _handleDragUpdate(
+                    ),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (d) => _handleTap(
                         d.localPosition.dx,
                         contentWidth,
                         totalSec,
-                      );
-                    } else if (_createStart != null) {
-                      setState(() {
-                        _createEnd = _pxToSeconds(
+                      ),
+                      onDoubleTapDown: (d) => _handleDoubleTap(
+                        d.localPosition.dx,
+                        contentWidth,
+                        totalSec,
+                      ),
+                      onSecondaryTapDown: (d) => _handleRightClick(
+                        d.localPosition.dx,
+                        contentWidth,
+                        totalSec,
+                      ),
+                      onHorizontalDragStart: (d) {
+                        if (_isPanZooming) return;
+                        _handleDragStart(
                           d.localPosition.dx,
                           contentWidth,
                           totalSec,
-                        ).clamp(0.0, totalSec);
-                      });
-                    }
-                  },
-                  onHorizontalDragEnd: (_) {
-                    if (_isPanZooming) return;
-                    final cs = _createStart;
-                    final ce = _createEnd;
-                    if (cs != null && ce != null) {
-                      widget.controller.addSegment(
-                        cs < ce ? cs : ce,
-                        cs < ce ? ce : cs,
-                      );
-                    }
-                    setState(() {
-                      _createStart = null;
-                      _createEnd = null;
-                      _dragIndex = null;
-                      _cursor = SystemMouseCursors.basic;
-                    });
-                  },
-                  child: Stack(
-                    children: [
-                      if (_createStart != null && _createEnd != null)
-                        Positioned(
-                          left:
-                              _hPadding +
-                              (_createStart! < _createEnd!
-                                      ? _createStart!
-                                      : _createEnd!) /
+                        );
+                      },
+                      onHorizontalDragUpdate: (d) {
+                        if (_isPanZooming) return;
+                        if (_dragIndex != null) {
+                          _handleDragUpdate(
+                            d.localPosition.dx,
+                            contentWidth,
+                            totalSec,
+                          );
+                        } else if (_createStart != null) {
+                          setState(() {
+                            _createEnd = _pxToSeconds(
+                              d.localPosition.dx,
+                              contentWidth,
+                              totalSec,
+                            ).clamp(0.0, totalSec);
+                          });
+                        }
+                      },
+                      onHorizontalDragEnd: (_) {
+                        if (_isPanZooming) return;
+                        final cs = _createStart;
+                        final ce = _createEnd;
+                        if (cs != null && ce != null) {
+                          widget.controller.addSegment(
+                            cs < ce ? cs : ce,
+                            cs < ce ? ce : cs,
+                          );
+                        }
+                        setState(() {
+                          _createStart = null;
+                          _createEnd = null;
+                          _dragIndex = null;
+                          _cursor = SystemMouseCursors.basic;
+                        });
+                      },
+                      child: Stack(
+                        children: [
+                          if (_createStart != null && _createEnd != null)
+                            Positioned(
+                              left:
+                                  _hPadding +
+                                  (_createStart! < _createEnd!
+                                          ? _createStart!
+                                          : _createEnd!) /
+                                      totalSec *
+                                      contentWidth,
+                              width:
+                                  (_createEnd! - _createStart!).abs() /
                                   totalSec *
                                   contentWidth,
-                          width:
-                              (_createEnd! - _createStart!).abs() /
-                              totalSec *
-                              contentWidth,
-                          top: 0,
-                          bottom: 0,
-                          child: ColoredBox(
-                            color: Theme.of(context).colorScheme.primary
-                                .withValues(alpha: 0.3),
-                          ),
-                        ),
-                      ValueListenableBuilder<Duration>(
-                        valueListenable: widget.playbackNotifier,
-                        builder: (context, currentPos, _) {
-                          return CustomPaint(
-                            size: Size(fullPainterWidth, constraints.maxHeight),
-                            painter: WaveformPainter(
-                              waveform: wf,
-                              fragments: widget.state.fragments,
-                              playbackPosSeconds:
-                                  currentPos.inMilliseconds / 1000.0,
-                              totalSeconds: totalSec,
-                              zoomLevel: widget.state.zoomLevel,
-                              accentColor: Theme.of(context)
-                                  .colorScheme
-                                  .onSecondary,
-                              waveColor: Colors.grey,
-                              playheadColor: Colors.red,
-                              pinnedColor: Colors.green,
-                              contentWidth: contentWidth,
-                              padding: _hPadding,
+                              top: 0,
+                              bottom: 0,
+                              child: ColoredBox(
+                                color: Theme.of(context).colorScheme.primary
+                                    .withValues(alpha: 0.3),
+                              ),
                             ),
-                          );
-                        },
+                          ValueListenableBuilder<Duration>(
+                            valueListenable: widget.playbackNotifier,
+                            builder: (context, currentPos, _) {
+                              return CustomPaint(
+                                size: Size(
+                                  fullPainterWidth,
+                                  constraints.maxHeight,
+                                ),
+                                painter: WaveformPainter(
+                                  waveform: wf,
+                                  fragments: widget.state.fragments,
+                                  playbackPosSeconds:
+                                      currentPos.inMilliseconds / 1000.0,
+                                  totalSeconds: totalSec,
+                                  zoomLevel: widget.state.zoomLevel,
+                                  accentColor: Theme.of(context)
+                                      .colorScheme
+                                      .onSecondary,
+                                  waveColor: Colors.grey,
+                                  playheadColor: Colors.red,
+                                  pinnedColor: Colors.green,
+                                  contentWidth: contentWidth,
+                                  padding: _hPadding,
+                                  selectedFragmentIndex:
+                                      widget.state.selectedFragmentIndex,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -452,8 +474,23 @@ class _WaveformViewState extends State<WaveformView> {
     );
   }
 
-  void _handleTap(double x, double contentWidth, double totalSec) =>
-      _handleSeek(x, contentWidth, totalSec);
+  void _handleTap(double x, double contentWidth, double totalSec) {
+    final time = _pxToSeconds(x, contentWidth, totalSec);
+    int? selectedIndex;
+    if (time >= 0 && time <= totalSec) {
+      for (final fragment in widget.state.fragments) {
+        if (!fragment.isComment &&
+            fragment.start >= 0 &&
+            time >= fragment.start &&
+            time < fragment.end) {
+          selectedIndex = fragment.index;
+          break;
+        }
+      }
+    }
+    widget.controller.selectFragment(selectedIndex);
+    _handleSeek(x, contentWidth, totalSec);
+  }
 
   void _handleDoubleTap(double x, double contentWidth, double totalSec) {
     for (final f in widget.state.fragments) {
