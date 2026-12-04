@@ -13,14 +13,18 @@ import 'package:audionotebook/utils/utils.dart';
 import 'dart:io';
 
 import 'package:audionotebook/utils/transcript_export.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:logger/web.dart';
+import 'package:path/path.dart' as path;
 
 Logger logger = Logger();
 
 enum _SegmentAction { deleteAll, clearTranscriptions }
+
+enum _SaveAction { save, saveAs }
 
 class AudioDetailPage extends StatefulWidget {
   const AudioDetailPage({
@@ -39,6 +43,7 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
   Object? _error;
   int? sampleRate;
   final ScrollController _waveScroll = ScrollController();
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -102,6 +107,56 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
   }
 
   static const _savePanel = MethodChannel('audionotebook/save_panel');
+
+  Future<void> _save(_SaveAction action) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final manager = widget.pageManager;
+    final audioPath = manager.value.audioPath;
+    if (audioPath == null) return;
+    setState(() => _isSaving = true);
+    try {
+      var target = manager.value.transcriptionPath;
+      if (action == _SaveAction.saveAs) {
+        final location = await getSaveLocation(
+          acceptedTypeGroups: [
+            const XTypeGroup(label: 'TSV', extensions: ['tsv']),
+          ],
+          suggestedName: '${path.basenameWithoutExtension(audioPath)}.tsv',
+          canCreateDirectories: true,
+        );
+        if (location == null) return;
+        target = location.path;
+        if (path.extension(target).toLowerCase() != '.tsv') {
+          throw const FormatException('Choose a filename ending in .tsv.');
+        }
+      }
+      if (target == null) {
+        throw StateError('Choose a transcription file with Save As first.');
+      }
+      if (!mounted ||
+          widget.pageManager != manager ||
+          manager.value.audioPath != audioPath) {
+        return;
+      }
+      final contents = saveTranscriptTsv(manager.value.fragments);
+      await File(target).writeAsString(contents);
+      if (!mounted ||
+          widget.pageManager != manager ||
+          manager.value.audioPath != audioPath) {
+        return;
+      }
+      await manager.setTranscriptionPath(audioPath, target);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Saved to $target')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Save failed: $error')));
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
 
   Future<void> _rerunSegmentAsr(int index) async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -213,6 +268,26 @@ class _AudioDetailPageState extends State<AudioDetailPage> {
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             actions: [
+              ValueListenableBuilder<AudioPageState>(
+                valueListenable: widget.pageManager,
+                builder: (context, state, _) => PopupMenuButton<_SaveAction>(
+                  tooltip: 'Save transcription',
+                  icon: const Icon(Icons.save),
+                  enabled: state.audioPath != null && !_isSaving,
+                  onSelected: _save,
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _SaveAction.save,
+                      enabled: state.transcriptionPath != null,
+                      child: const Text('Save'),
+                    ),
+                    const PopupMenuItem(
+                      value: _SaveAction.saveAs,
+                      child: Text('Save As...'),
+                    ),
+                  ],
+                ),
+              ),
               IconButton(
                 tooltip: 'Export transcriptions (.tsv, .srt, .eaf)',
                 icon: const Icon(Icons.ios_share),

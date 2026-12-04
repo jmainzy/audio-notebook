@@ -189,10 +189,10 @@ class _SegmentCardState extends State<SegmentCard> {
                                     onSubmitted: (_) =>
                                         _textFocusNode.unfocus(),
                                   )
-                                : InkWell(
-                                    onTap: _startEditingText,
-                                    child: SizedBox(
-                                      width: double.infinity,
+                                : Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: InkWell(
+                                      onTap: _startEditingText,
                                       child: Text(
                                         widget.segment.text.isEmpty
                                             ? '...'
@@ -342,29 +342,21 @@ class _SegmentCardState extends State<SegmentCard> {
                                     onSubmitted: (_) =>
                                         _notesFocusNode.unfocus(),
                                   )
-                                : _notesController.text.isNotEmpty
-                                ? InkWell(
-                                    onTap: _startEditingNotes,
-                                    child: Text(
-                                      _notesController.text,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w300,
-                                          ),
-                                    ),
-                                  )
-                                : InkWell(
-                                    onTap: _startEditingNotes,
-                                    child: Text(
-                                      "+                     ",
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w300,
-                                          ),
+                                : Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: InkWell(
+                                      onTap: _startEditingNotes,
+                                      child: Text(
+                                        _notesController.text.isNotEmpty
+                                            ? _notesController.text
+                                            : '+       ',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodyMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w300,
+                                            ),
+                                      ),
                                     ),
                                   ),
                           ),

@@ -7,6 +7,7 @@ class AudioPageState {
   final bool isProcessing;
   final double progress;
   final String? audioPath;
+  final String? transcriptionPath;
   final List<Segment> fragments;
   final Waveform? waveform;
   final Duration audioDuration;
@@ -26,6 +27,7 @@ class AudioPageState {
     this.isProcessing = false,
     this.progress = 0.0,
     this.audioPath,
+    this.transcriptionPath,
     this.fragments = const [],
     this.waveform,
     this.audioDuration = Duration.zero,
@@ -46,6 +48,8 @@ class AudioPageState {
     String? statusMessage,
     double? progress,
     String? audioPath,
+    String? transcriptionPath,
+    bool clearTranscriptionPath = false,
     String? textPath,
     String? dictPath,
     bool? hasIds,
@@ -72,6 +76,9 @@ class AudioPageState {
       isProcessing: isProcessing ?? this.isProcessing,
       progress: progress ?? this.progress,
       audioPath: audioPath ?? this.audioPath,
+      transcriptionPath: clearTranscriptionPath
+          ? null
+          : (transcriptionPath ?? this.transcriptionPath),
       fragments: fragments ?? this.fragments,
       waveform: clearWaveform ? null : (waveform ?? this.waveform),
       audioDuration: audioDuration ?? this.audioDuration,

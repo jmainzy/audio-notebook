@@ -29,6 +29,89 @@ String exportTranscript(
 
 String _clean(String s) => s.replaceAll(RegExp(r'[\t\r\n]+'), ' ').trim();
 
+String saveTranscriptTsv(List<Segment> segments) {
+  String field(String value) => value.contains(RegExp(r'[\t\r\n"]'))
+      ? '"${value.replaceAll('"', '""')}"'
+      : value;
+
+  final b = StringBuffer('start\tend\tlanguage\ttext\tnotes\n');
+  for (final s in segments.where((segment) => !segment.isComment)) {
+    b.writeln(
+      '${s.start.toStringAsFixed(3)}\t${s.end.toStringAsFixed(3)}\t'
+      '${s.language.name}\t${field(s.text)}\t${field(s.notes)}',
+    );
+  }
+  return b.toString();
+}
+
+/// Reads a file written by [saveTranscriptTsv].
+List<Segment> parseTranscriptTsv(String contents) {
+  final rows = <List<String>>[];
+  var row = <String>[];
+  final field = StringBuffer();
+  var quoted = false;
+  var fieldStarted = false;
+  void endField() {
+    row.add(field.toString());
+    field.clear();
+    fieldStarted = false;
+  }
+
+  void endRow() {
+    endField();
+    rows.add(row);
+    row = <String>[];
+  }
+
+  for (var i = 0; i < contents.length; i++) {
+    final c = contents[i];
+    if (quoted) {
+      if (c != '"') {
+        field.write(c);
+      } else if (i + 1 < contents.length && contents[i + 1] == '"') {
+        field.write('"');
+        i++;
+      } else {
+        quoted = false;
+      }
+    } else if (c == '"' && !fieldStarted) {
+      quoted = true;
+      fieldStarted = true;
+    } else if (c == '\t') {
+      endField();
+    } else if (c == '\n' || c == '\r') {
+      if (c == '\r' && i + 1 < contents.length && contents[i + 1] == '\n') i++;
+      endRow();
+    } else {
+      field.write(c);
+      fieldStarted = true;
+    }
+  }
+  if (fieldStarted || field.isNotEmpty || row.isNotEmpty) endRow();
+
+  final segments = <Segment>[];
+  for (final r in rows.skip(1)) {
+    if (r.length < 2) continue;
+    final start = double.tryParse(r[0]);
+    final end = double.tryParse(r[1]);
+    if (start == null || end == null) continue;
+    segments.add(
+      Segment(
+        index: segments.length,
+        start: start,
+        end: end,
+        language: SegmentLanguage.values.firstWhere(
+          (l) => r.length > 2 && l.name == r[2],
+          orElse: () => SegmentLanguage.unlabeled,
+        ),
+        text: r.length > 3 ? r[3] : '',
+        notes: r.length > 4 ? r[4] : '',
+      ),
+    );
+  }
+  return segments;
+}
+
 String _tsv(List<Segment> segs) {
   final b = StringBuffer('start\tend\tlanguage\ttext\tnotes\n');
   for (final s in segs) {

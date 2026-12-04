@@ -10,6 +10,7 @@ import 'package:audionotebook/ui/audio_page/audio_page_state.dart';
 import 'package:audionotebook/utils/audio_utils.dart';
 import 'package:audionotebook/pipelines/vad.dart';
 import 'package:audionotebook/utils/pipeline_control.dart';
+import 'package:audionotebook/utils/transcript_export.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,8 +52,10 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
         audioDuration: duration,
         fragments: const [],
         clearSelection: true,
+        clearTranscriptionPath: true,
       );
       await _restoreSegments(filepath);
+      await restoreTranscription(filepath);
       _generateWaveform(filepath);
     } catch (error) {
       // if (mounted) setState(() => _error = error);
@@ -192,6 +195,69 @@ class AudioPageManager extends ValueNotifier<AudioPageState> {
       value = value.copyWith(fragments: segments);
     } catch (error) {
       logger.w('Could not restore saved segments: $error');
+    }
+  }
+
+  Future<File> _transcriptionPathsFile() async {
+    final directory = await getApplicationSupportDirectory();
+    await directory.create(recursive: true);
+    return File(path.join(directory.path, 'transcription_paths.json'));
+  }
+
+  Future<Map<String, dynamic>> _readTranscriptionPaths() async {
+    final file = await _transcriptionPathsFile();
+    if (!await file.exists()) return {};
+    final decoded = jsonDecode(await file.readAsString());
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
+  }
+
+  /// Remembers [transcriptionPath] as the transcription file for [audioPath].
+  Future<void> setTranscriptionPath(
+    String audioPath,
+    String transcriptionPath,
+  ) async {
+    if (value.audioPath == audioPath) {
+      value = value.copyWith(transcriptionPath: transcriptionPath);
+    }
+    try {
+      final paths = await _readTranscriptionPaths();
+      paths[audioPath] = transcriptionPath;
+      await (await _transcriptionPathsFile()).writeAsString(jsonEncode(paths));
+    } catch (error) {
+      logger.w('Could not remember transcription path: $error');
+    }
+  }
+
+  /// Loads segments from the remembered transcription file, if any.
+  Future<void> restoreTranscription(String audioPath) async {
+    try {
+      final transcriptionPath =
+          (await _readTranscriptionPaths())[audioPath] as String?;
+      if (transcriptionPath == null || value.audioPath != audioPath) return;
+      value = value.copyWith(transcriptionPath: transcriptionPath);
+      final file = File(transcriptionPath);
+      if (!await file.exists()) return;
+      final parsed = parseTranscriptTsv(await file.readAsString());
+      if (value.audioPath != audioPath) return;
+      // Recorded comments are not stored in the TSV, so keep them.
+      final segments = [
+        ...parsed,
+        for (final comment in value.fragments.where((s) => s.isComment))
+          Segment(
+            index: parsed.length,
+            start: comment.start,
+            end: comment.end,
+            text: comment.text,
+            notes: comment.notes,
+            language: comment.language,
+            isComment: true,
+            audioPath: comment.audioPath,
+          ),
+      ];
+      value = value.copyWith(fragments: segments, clearSelection: true);
+      await _saveSegments(audioPath, segments);
+    } catch (error) {
+      logger.w('Could not load transcription file: $error');
     }
   }
 

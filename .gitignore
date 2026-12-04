@@ -51,3 +51,7 @@ assets/sherpa-model
 .venv
 python_tools/mms-asr
 python_tools/onnx_model
+python_tools/mms-1b
+python_tools/mms-300m
+python_tools/onnx-mms-1b
+python_tools/onnx-mms-300m
