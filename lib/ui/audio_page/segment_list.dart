@@ -1,6 +1,5 @@
 import 'package:audionotebook/model/voice_segment.dart';
 import 'package:audionotebook/ui/audio_page/segment_card.dart';
-import 'package:audionotebook/utils/dimens.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 

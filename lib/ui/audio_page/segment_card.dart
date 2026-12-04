@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audionotebook/model/voice_segment.dart';
+import 'package:audionotebook/services/language_name_settings.dart';
 import 'package:audionotebook/ui/audio_page/waveform/waveform_painter.dart';
 import 'package:audionotebook/utils/audio_utils.dart';
 import 'package:audionotebook/utils/dimens.dart';
@@ -237,45 +238,70 @@ class _SegmentCardState extends State<SegmentCard> {
                               icon: const Icon(Icons.download, size: 18),
                             ),
                           if (!widget.segment.isComment)
-                            DropdownButtonHideUnderline(
-                              child: DropdownButton<SegmentLanguage>(
-                                value: widget.segment.language,
-                                isDense: true,
-                                iconSize: 18,
-                                items: SegmentLanguage.values
-                                    .where(
-                                      (language) =>
-                                          language != SegmentLanguage.comment,
-                                    )
-                                    .map(
-                                      (language) => DropdownMenuItem(
-                                        value: language,
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Container(
-                                              width: 10,
-                                              height: 10,
-                                              decoration: BoxDecoration(
-                                                color: language.color,
-                                                shape: BoxShape.circle,
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 160),
+                              child: ValueListenableBuilder<String>(
+                                valueListenable:
+                                    languageNameSettings.languageName,
+                                builder: (context, languageName, _) =>
+                                    DropdownButtonHideUnderline(
+                                      child: DropdownButton<SegmentLanguage>(
+                                        value: widget.segment.language,
+                                        isDense: true,
+                                        iconSize: 18,
+                                        items: SegmentLanguage.values
+                                            .where(
+                                              (language) =>
+                                                  language !=
+                                                  SegmentLanguage.comment,
+                                            )
+                                            .map(
+                                              (language) => DropdownMenuItem(
+                                                value: language,
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Container(
+                                                      width: 10,
+                                                      height: 10,
+                                                      decoration: BoxDecoration(
+                                                        color: language.color,
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    ConstrainedBox(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            maxWidth: 120,
+                                                          ),
+                                                      child: Text(
+                                                        language ==
+                                                                SegmentLanguage
+                                                                    .mvskoke
+                                                            ? languageName
+                                                            : language.label,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              language.label,
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                          ],
-                                        ),
+                                            )
+                                            .toList(),
+                                        onChanged: (language) {
+                                          if (language != null) {
+                                            widget.onLanguageChanged(language);
+                                          }
+                                        },
                                       ),
-                                    )
-                                    .toList(),
-                                onChanged: (language) {
-                                  if (language != null) {
-                                    widget.onLanguageChanged(language);
-                                  }
-                                },
+                                    ),
                               ),
                             ),
                           IconButton(
